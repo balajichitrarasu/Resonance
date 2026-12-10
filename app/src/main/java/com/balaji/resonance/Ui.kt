@@ -469,7 +469,7 @@ fun NowPlaying(vm: PlayerViewModel, onClose: () -> Unit) {
                     listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
                         DropdownMenuItem(
                             text = { Text(s.toString().removeSuffix(".0") + "x") },
-                            onClick = { vm.setSpeed(s); speedMenu = false }
+                            onClick = { vm.changePlaybackSpeed(s); speedMenu = false }
                         )
                     }
                 }
