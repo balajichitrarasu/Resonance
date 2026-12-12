@@ -2,7 +2,9 @@
 
 Music & Video Player for Android
 
-Resonance is an all-in-one Android media player designed for smooth playback, easy media management and a customizable listening and viewing experience.
+""Download APK" (https://img.shields.io/badge/⬇️_Download_APK-Available_on_GitHub-blue?style=for-the-badge)" (https://github.com/balajichitrarasu/Resonance/actions)
+
+Resonance is an all-in-one Android media player for music and video playback, with easy media management and useful playback controls.
 
 🎵 Music Player
 
@@ -35,10 +37,21 @@ Resonance is an all-in-one Android media player designed for smooth playback, ea
 - Choose your preferred launch mode
 - Remember or reset launch preference
 
+📥 How to Download
+
+1. Click the Download APK button above.
+2. Open the latest successful Build APK workflow.
+3. Scroll down to Artifacts.
+4. Download "Resonance-apk.zip".
+5. Extract the ZIP file.
+6. Install "app-debug.apk" on your Android device.
+
+Note: APK downloads are available after a successful build.
+
 🛠️ Technology
 
-- Android
 - Kotlin
+- Android
 - Gradle
 - Android Media3
 - FFmpeg-based decoders
@@ -48,17 +61,7 @@ Resonance is an all-in-one Android media player designed for smooth playback, ea
 - Some unusual or DRM-protected formats may not play.
 - External subtitles must be selected manually.
 - Lyrics, Crossfade, Subtitle Delay and Queue Drag-and-Drop are not currently supported.
-- FFmpeg components may carry GPL licensing obligations. Review applicable licenses before redistribution.
-
-🚀 Build APK
-
-git clone https://github.com/balajichitrarasu/Resonance.git
-cd Resonance
-gradle assembleDebug
-
-APK location:
-
-"app/build/outputs/apk/debug/app-debug.apk"
+- Review applicable FFmpeg licensing obligations before redistribution.
 
 👨‍💻 Developer
 
