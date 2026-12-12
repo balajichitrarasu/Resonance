@@ -338,7 +338,7 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setSpeed(s: Float) { controller?.setPlaybackSpeed(s) }
+    fun changePlaybackSpeed(s: Float) { controller?.setPlaybackSpeed(s) }
 
     fun setSkipSilence(v: Boolean) {
         Store.skipSilence = v
