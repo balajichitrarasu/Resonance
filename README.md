@@ -2,7 +2,7 @@
 
 Music & Video Player for Android
 
-""Download APK" (https://img.shields.io/badge/⬇️_Download_APK-Available_on_GitHub-blue?style=for-the-badge)" (https://github.com/balajichitrarasu/Resonance/actions)
+[![Download APK](https://img.shields.io/badge/Download-APK-blue?style=for-the-badge&logo=android)](https://github.com/balajichitrarasu/Resonance/actions)
 
 Resonance is an all-in-one Android media player for music and video playback, with easy media management and useful playback controls.
 
