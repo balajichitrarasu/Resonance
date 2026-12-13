@@ -886,7 +886,7 @@ fun NowPlaying(vm: PlayerViewModel, onClose: () -> Unit) {
                 Icon(Icons.Rounded.VolumeDown, null, tint = Pal.Muted, modifier = Modifier.size(20.dp))
                 Slider(
                     value = vm.masterVolume,
-                    onValueChange = { vm.setMasterVolume(it) },
+                    onValueChange = { vm.changeMasterVolume(it) },
                     valueRange = 0f..1f,
                     modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                     colors = sliderColors
@@ -908,7 +908,7 @@ fun NowPlaying(vm: PlayerViewModel, onClose: () -> Unit) {
                         listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
                             DropdownMenuItem(
                                 text = { Text(s.toString().removeSuffix(".0") + "x") },
-                                onClick = { vm.setSpeed(s); speedMenu = false }
+                                onClick = { vm.changePlaybackSpeed(s); speedMenu = false }
                             )
                         }
                     }
