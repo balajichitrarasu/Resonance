@@ -106,7 +106,9 @@ object VideoRepository {
 }
 
 object ArtLoader {
-    private val cache = LruCache<String, Bitmap>(120)
+    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
 
     suspend fun load(ctx: Context, t: Track, px: Int): Bitmap? = withContext(Dispatchers.IO) {
         val key = (if (t.albumId > 0) "a${t.albumId}" else "t${t.id}") + ":$px"

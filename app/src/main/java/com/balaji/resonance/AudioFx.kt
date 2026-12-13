@@ -35,6 +35,20 @@ object AudioFx {
     var loudGain by mutableIntStateOf(0)
         private set
 
+    /** Gain reduction that keeps EQ / bass boost from clipping (the cause of harsh distortion at high volume). */
+    private fun headroom(): Float {
+        if (!Store.autoHeadroom) return 1f
+        val eqDb = if (enabled) (levels.maxOrNull() ?: 0).coerceAtLeast(0) / 100f else 0f
+        val bassDb = bassStrength / 1000f * 4f
+        return Math.pow(10.0, (-(eqDb + bassDb) / 20.0)).toFloat().coerceIn(0.2f, 1f)
+    }
+
+    /** Final player volume = in-app level x user cap x anti-clipping headroom. */
+    fun refreshVolume() {
+        val v = (Store.masterVolume * Store.volumeCap * headroom()).coerceIn(0f, 1f)
+        PlaybackService.exo?.volume = v
+    }
+
     fun attach(session: Int) {
         release()
         if (session <= 0) return
@@ -78,6 +92,7 @@ object AudioFx {
         } catch (ex: Exception) {
             loud = null
         }
+        refreshVolume()
     }
 
     fun release() {
@@ -92,6 +107,7 @@ object AudioFx {
         enabled = v
         Store.eqEnabled = v
         runCatching { eq?.setEnabled(v) }
+        refreshVolume()
     }
 
     fun setBand(i: Int, v: Int) {
@@ -99,6 +115,7 @@ object AudioFx {
         levels[i] = v
         runCatching { eq?.setBandLevel(i.toShort(), v.toShort()) }
         Store.eqLevels = levels.toList()
+        refreshVolume()
     }
 
     fun usePreset(index: Int) {
@@ -108,6 +125,7 @@ object AudioFx {
             for (i in levels.indices) levels[i] = e.getBandLevel(i.toShort()).toInt()
             Store.eqLevels = levels.toList()
         }
+        refreshVolume()
     }
 
     fun reset() {
@@ -125,6 +143,7 @@ object AudioFx {
                 it.setEnabled(v > 0)
             }
         }
+        refreshVolume()
     }
 
     fun setLoud(v: Int) {

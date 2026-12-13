@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.Color
 
-enum class Screen { CHOOSER, AUDIO, VIDEO, SETTINGS, EQ, AUDIO_FOLDERS, VIDEO_FOLDERS }
+enum class Screen { CHOOSER, AUDIO, VIDEO, SETTINGS, EQ, AUDIO_FOLDERS, VIDEO_FOLDERS, VISUALIZER, VAULT }
 
 object Nav {
     val stack = mutableStateListOf<Screen>()

@@ -2,14 +2,15 @@ package com.balaji.resonance
 
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
 object Pal {
-    val Bg = Color(0xFF0B0D12)
-    val Surface = Color(0xFF141824)
-    val Surface2 = Color(0xFF1D2335)
+    var Bg by mutableStateOf(Color(0xFF07080C))
+    var Surface by mutableStateOf(Color(0xFF10131B))
+    var Surface2 by mutableStateOf(Color(0xFF1A1F2C))
     var Accent by mutableStateOf(Color(0xFF6EE7F9))
     var Accent2 by mutableStateOf(Color(0xFFA78BFA))
     val Text = Color(0xFFEAEFF7)
@@ -25,6 +26,12 @@ val AccentPresets = listOf(
     AccentPreset("Lime", Color(0xFFA3E635), Color(0xFF22D3EE)),
     AccentPreset("Orange", Color(0xFFFB923C), Color(0xFFF472B6))
 )
+
+fun applyAmoled(on: Boolean) {
+    Pal.Bg = if (on) Color(0xFF000000) else Color(0xFF07080C)
+    Pal.Surface = if (on) Color(0xFF0A0A0C) else Color(0xFF10131B)
+    Pal.Surface2 = if (on) Color(0xFF15161B) else Color(0xFF1A1F2C)
+}
 
 fun applyAccent(i: Int) {
     val p = AccentPresets[i.coerceIn(0, AccentPresets.lastIndex)]
@@ -47,8 +54,8 @@ data class Track(
     val trackNo: Int,
     val path: String
 ) {
-    val folder: String get() = path.substringBeforeLast('/', "")
-    val ext: String get() = path.substringAfterLast('.', "").uppercase()
+    val folder: String = path.substringBeforeLast('/', "")
+    val ext: String = path.substringAfterLast('.', "").uppercase()
 }
 
 enum class SortField(val label: String, val defaultAsc: Boolean) {
@@ -59,7 +66,9 @@ enum class SortField(val label: String, val defaultAsc: Boolean) {
     DURATION("Duration", false),
     YEAR("Year", false),
     SIZE("File size", false),
-    FOLDER("Folder", true)
+    FOLDER("Folder", true),
+    RECENT("Recently played", true),
+    CUSTOM("Custom order", true)
 }
 
 enum class GroupKind { ALBUM, ARTIST, FOLDER, PLAYLIST }
@@ -88,6 +97,7 @@ fun sortTracks(list: List<Track>, f: SortField, asc: Boolean): List<Track> {
         SortField.YEAR -> compareBy<Track> { it.year }.then(byTitle)
         SortField.SIZE -> compareBy<Track> { it.size }.then(byTitle)
         SortField.FOLDER -> compareBy<Track, String>(ci) { it.folder }.then(byTitle)
+        SortField.RECENT, SortField.CUSTOM -> byTitle
     }
     return if (asc) list.sortedWith(cmp) else list.sortedWith(cmp.reversed())
 }
@@ -133,8 +143,8 @@ data class VideoItem(
     val height: Int,
     val path: String
 ) {
-    val folder: String get() = path.substringBeforeLast('/', "")
-    val ext: String get() = path.substringAfterLast('.', "").uppercase()
+    val folder: String = path.substringBeforeLast('/', "")
+    val ext: String = path.substringAfterLast('.', "").uppercase()
     val res: String get() = if (width > 0 && height > 0) "${width}×${height}" else ""
 }
 
@@ -144,7 +154,8 @@ enum class VideoSort(val label: String, val defaultAsc: Boolean) {
     DURATION("Duration", false),
     SIZE("File size", false),
     RESOLUTION("Resolution", false),
-    FOLDER("Folder", true)
+    FOLDER("Folder", true),
+    RECENT("Recently played", true)
 }
 
 data class VGroup(val key: String, val title: String, val subtitle: String, val items: List<VideoItem>)
@@ -159,6 +170,7 @@ fun sortVideos(list: List<VideoItem>, f: VideoSort, asc: Boolean): List<VideoIte
         VideoSort.SIZE -> compareBy<VideoItem> { it.size }.then(vTitle)
         VideoSort.RESOLUTION -> compareBy<VideoItem> { it.width.toLong() * it.height }.then(vTitle)
         VideoSort.FOLDER -> compareBy<VideoItem, String>(ci) { it.folder }.then(vTitle)
+        VideoSort.RECENT -> vTitle
     }
     return if (asc) list.sortedWith(cmp) else list.sortedWith(cmp.reversed())
 }
@@ -184,3 +196,43 @@ fun fmtTime(ms: Long): String {
 
 fun fmtSize(bytes: Long): String =
     if (bytes >= 1073741824L) "%.2f GB".format(bytes / 1073741824.0) else "%.1f MB".format(bytes / 1048576.0)
+
+
+// ------------------------------------------------------------------ themes & tile look
+data class ThemePreset(val name: String, val bg: Color, val s1: Color, val s2: Color)
+
+val Themes = listOf(
+    ThemePreset("Dark", Color(0xFF07080C), Color(0xFF10131B), Color(0xFF1A1F2C)),
+    ThemePreset("AMOLED", Color(0xFF000000), Color(0xFF0A0A0C), Color(0xFF15161B)),
+    ThemePreset("Midnight", Color(0xFF060A18), Color(0xFF0E1530), Color(0xFF17214A)),
+    ThemePreset("Forest", Color(0xFF060D0A), Color(0xFF0E1A14), Color(0xFF16291F)),
+    ThemePreset("Wine", Color(0xFF0E0609), Color(0xFF1C0F14), Color(0xFF2B1620)),
+    ThemePreset("Slate", Color(0xFF0D0F12), Color(0xFF181B20), Color(0xFF242830))
+)
+
+fun applyTheme(i: Int) {
+    val t = Themes[i.coerceIn(0, Themes.lastIndex)]
+    Pal.Bg = t.bg
+    Pal.Surface = t.s1
+    Pal.Surface2 = t.s2
+}
+
+/** User-customisable tile look; persisted through [Store]. */
+object Look {
+    var layout by mutableIntStateOf(0)   // 0 list, 1 grid, 2 compact grid
+    var tile by mutableIntStateOf(1)     // 0 small, 1 medium, 2 large
+    var radius by mutableIntStateOf(16)
+    var gap by mutableIntStateOf(8)
+    var style by mutableIntStateOf(0)    // 0 glass, 1 solid, 2 outline
+
+    fun load() {
+        layout = Store.layoutMode
+        tile = Store.tileSize
+        radius = Store.cornerRadius
+        gap = Store.tileGap
+        style = Store.tileStyle
+    }
+
+    val gridMin: Int
+        get() = if (layout == 2) 92 else when (tile) { 0 -> 120; 2 -> 190; else -> 150 }
+}

@@ -48,6 +48,105 @@ object Store {
         get() = sp.getBoolean("v_asc", false)
         set(v) { sp.edit().putBoolean("v_asc", v).apply() }
 
+    var masterVolume: Float
+        get() = sp.getFloat("vol", 1f)
+        set(v) { sp.edit().putFloat("vol", v).apply() }
+    var volumeCap: Float
+        get() = sp.getFloat("vol_cap", 1f)
+        set(v) { sp.edit().putFloat("vol_cap", v).apply() }
+    var autoHeadroom: Boolean
+        get() = sp.getBoolean("headroom", true)
+        set(v) { sp.edit().putBoolean("headroom", v).apply() }
+    var hiRes: Boolean
+        get() = sp.getBoolean("hires", false)
+        set(v) { sp.edit().putBoolean("hires", v).apply() }
+    var amoled: Boolean
+        get() = sp.getBoolean("amoled", false)
+        set(v) { sp.edit().putBoolean("amoled", v).apply() }
+
+    var themeIdx: Int
+        get() = sp.getInt("theme", 0)
+        set(v) { sp.edit().putInt("theme", v).apply() }
+    var layoutMode: Int
+        get() = sp.getInt("layout", 0)
+        set(v) { sp.edit().putInt("layout", v).apply() }
+    var tileSize: Int
+        get() = sp.getInt("tile", 1)
+        set(v) { sp.edit().putInt("tile", v).apply() }
+    var cornerRadius: Int
+        get() = sp.getInt("radius", 16)
+        set(v) { sp.edit().putInt("radius", v).apply() }
+    var tileGap: Int
+        get() = sp.getInt("gap", 8)
+        set(v) { sp.edit().putInt("gap", v).apply() }
+    var tileStyle: Int
+        get() = sp.getInt("tile_style", 0)
+        set(v) { sp.edit().putInt("tile_style", v).apply() }
+    var seekStep: Int
+        get() = sp.getInt("seek_step", 10)
+        set(v) { sp.edit().putInt("seek_step", v).apply() }
+    var hideDelay: Int
+        get() = sp.getInt("hide_delay", 3)
+        set(v) { sp.edit().putInt("hide_delay", v).apply() }
+    var aspectMode: Int
+        get() = sp.getInt("aspect", 0)
+        set(v) { sp.edit().putInt("aspect", v).apply() }
+    var lastStartMs: Long
+        get() = sp.getLong("last_start_ms", 0L)
+        set(v) { sp.edit().putLong("last_start_ms", v).apply() }
+
+    // ---- visualizer
+    var vizStyle: Int
+        get() = sp.getInt("viz_style", 0)
+        set(v) { sp.edit().putInt("viz_style", v).apply() }
+    var vizColor: Int
+        get() = sp.getInt("viz_color", 0)
+        set(v) { sp.edit().putInt("viz_color", v).apply() }
+    var vizBg: Int
+        get() = sp.getInt("viz_bg", 0)
+        set(v) { sp.edit().putInt("viz_bg", v).apply() }
+    var vizSens: Float
+        get() = sp.getFloat("viz_sens", 1f)
+        set(v) { sp.edit().putFloat("viz_sens", v).apply() }
+    var vizIntensity: Float
+        get() = sp.getFloat("viz_int", 1f)
+        set(v) { sp.edit().putFloat("viz_int", v).apply() }
+    var vizSpeed: Float
+        get() = sp.getFloat("viz_speed", 0.5f)
+        set(v) { sp.edit().putFloat("viz_speed", v).apply() }
+
+    // ---- private folder
+    var vaultMethod: String
+        get() = sp.getString("vault_method", "") ?: ""
+        set(v) { sp.edit().putString("vault_method", v).apply() }
+    var vaultHash: String
+        get() = sp.getString("vault_hash", "") ?: ""
+        set(v) { sp.edit().putString("vault_hash", v).apply() }
+    var vaultSalt: String
+        get() = sp.getString("vault_salt", "") ?: ""
+        set(v) { sp.edit().putString("vault_salt", v).apply() }
+    var vaultBio: Boolean
+        get() = sp.getBoolean("vault_bio", false)
+        set(v) { sp.edit().putBoolean("vault_bio", v).apply() }
+    var vaultFails: Int
+        get() = sp.getInt("vault_fails", 0)
+        set(v) { sp.edit().putInt("vault_fails", v).apply() }
+    var vaultLockUntil: Long
+        get() = sp.getLong("vault_lock_until", 0L)
+        set(v) { sp.edit().putLong("vault_lock_until", v).apply() }
+    fun vaultIds(kind: String): Set<Long> = getLongs("vault_$kind").toSet()
+    fun setVaultIds(kind: String, s: Set<Long>) { putLongs("vault_$kind", s) }
+
+    // ---- video last-played timestamps
+    fun setVideoPlayed(id: Long, t: Long) { sp.edit().putLong("vp_$id", t).apply() }
+    fun allVideoPlayed(): Map<Long, Long> {
+        val out = HashMap<Long, Long>()
+        for ((k, v) in sp.all) {
+            if (k.startsWith("vp_") && v is Long) k.removePrefix("vp_").toLongOrNull()?.let { out[it] = v }
+        }
+        return out
+    }
+
     // ---- hidden folders ("audio" / "video")
     fun excluded(kind: String): Set<String> = HashSet(sp.getStringSet("ex_$kind", emptySet()) ?: emptySet())
     fun setExcluded(kind: String, s: Set<String>) { sp.edit().putStringSet("ex_$kind", HashSet(s)).apply() }

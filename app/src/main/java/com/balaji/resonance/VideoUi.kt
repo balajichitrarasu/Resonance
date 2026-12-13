@@ -4,95 +4,50 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Sort
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
 import kotlinx.coroutines.launch
 
 fun openVideo(ctx: Context, list: List<VideoItem>, index: Int) {
     VideoQueue.items = list
-    ctx.startActivity(Intent(ctx, VideoPlayerActivity::class.java).putExtra("index", index))
+    ctx.startActivity(
+        Intent(ctx, VideoPlayerActivity::class.java).putExtra("index", index)
+    )
 }
 
 @Composable
 fun VideoApp(vm: VideoViewModel) {
     val pager = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
     val detail = vm.detail
-    BackHandler(detail != null) { vm.detailKey = null }
+    BackHandler(vm.selecting) { vm.clearSelection() }
+    BackHandler(detail != null && !vm.selecting) { vm.detailKey = null }
 
     Box(Modifier.fillMaxSize().background(Pal.Bg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (detail != null) {
                 VDetail(vm, detail)
             } else {
-                VTopBar(vm)
+                if (vm.selecting) VSelectionBar(vm, vm.videos) else VTopBar(vm)
                 TabRow(
                     selectedTabIndex = pager.currentPage,
                     containerColor = Color.Transparent,
@@ -109,6 +64,9 @@ fun VideoApp(vm: VideoViewModel) {
                         )
                     }
                 }
+                if (vm.scanning) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = Pal.Accent, trackColor = Color.Transparent)
+                }
                 HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { page ->
                     if (page == 0) VideosTab(vm) else VFolderList(vm)
                 }
@@ -123,6 +81,50 @@ fun VideoApp(vm: VideoViewModel) {
                 )
             ) { vm.infoFor = null }
         }
+        if (vm.confirmDelete) {
+            val sel = vm.videos.filter { it.id in vm.selection }
+            AlertDialog(
+                onDismissRequest = { vm.confirmDelete = false },
+                containerColor = Pal.Surface2,
+                title = { Text("Delete ${videosLabel(sel.size)}?", color = Pal.Text) },
+                text = { Text("This permanently deletes the file(s) from your device. It can't be undone.", color = Pal.Muted) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vm.confirmDelete = false
+                        val ids = sel.map { it.id }.toSet()
+                        Ops.delete(ctx, sel.map { it.uri }) { vm.onDeleted(ids) }
+                    }) { Text("Delete", color = Color(0xFFFF6B6B)) }
+                },
+                dismissButton = { TextButton(onClick = { vm.confirmDelete = false }) { Text("Cancel", color = Pal.Muted) } }
+            )
+        }
+    }
+}
+
+@Composable
+fun VSelectionBar(vm: VideoViewModel, list: List<VideoItem>) {
+    val ctx = LocalContext.current
+    val n = vm.selection.size
+    val allSelected = n >= list.size && list.isNotEmpty()
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 4.dp).heightIn(min = 52.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = { vm.clearSelection() }) { Icon(Icons.Rounded.Close, null, tint = Pal.Text) }
+        Text("$n selected", color = Pal.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        IconButton(onClick = { if (allSelected) vm.clearSelection() else vm.selectAll(list) }) {
+            Icon(Icons.Rounded.SelectAll, null, tint = if (allSelected) Pal.Accent else Pal.Text)
+        }
+        IconButton(onClick = {
+            val s = list.filter { it.id in vm.selection }
+            vm.clearSelection()
+            if (s.isNotEmpty()) openVideo(ctx, s, 0)
+        }) { Icon(Icons.Rounded.PlayArrow, null, tint = Pal.Text) }
+        IconButton(onClick = {
+            vm.moveToVault(vm.selection.toList())
+            Toasts.show("Moved to private folder")
+        }) { Icon(Icons.Rounded.Lock, null, tint = Pal.Text) }
+        IconButton(onClick = { vm.confirmDelete = true }) { Icon(Icons.Rounded.Delete, null, tint = Color(0xFFFF6B6B)) }
     }
 }
 
@@ -153,6 +155,12 @@ fun VTopBar(vm: VideoViewModel) {
         } else {
             Text("Videos", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Pal.Text, modifier = Modifier.weight(1f))
             IconButton(onClick = { searching = true }) { Icon(Icons.Rounded.Search, null, tint = Pal.Text) }
+            IconButton(onClick = { val n = (Look.layout + 1) % 3; Look.layout = n; Store.layoutMode = n }) {
+                Icon(
+                    when (Look.layout) { 0 -> Icons.Rounded.GridView; 1 -> Icons.Rounded.ViewModule; else -> Icons.Rounded.ViewAgenda },
+                    null, tint = Pal.Text
+                )
+            }
             Box {
                 IconButton(onClick = { sortMenu = true }) { Icon(Icons.Rounded.Sort, null, tint = Pal.Text) }
                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -177,10 +185,14 @@ fun VTopBar(vm: VideoViewModel) {
                 IconButton(onClick = { moreMenu = true }) { Icon(Icons.Rounded.MoreVert, null, tint = Pal.Text) }
                 DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                     DropdownMenuItem(text = { Text("Switch to Music / Home") }, onClick = { moreMenu = false; Nav.reset(Screen.CHOOSER) })
+                    DropdownMenuItem(text = { Text("Private folder") }, onClick = { moreMenu = false; Nav.go(Screen.VAULT) })
                     DropdownMenuItem(text = { Text("Video folders") }, onClick = { moreMenu = false; Nav.go(Screen.VIDEO_FOLDERS) })
                     DropdownMenuItem(text = { Text("Settings") }, onClick = { moreMenu = false; Nav.go(Screen.SETTINGS) })
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Rescan library") }, onClick = { moreMenu = false; vm.load() })
+                    DropdownMenuItem(
+                        text = { Text(if (vm.scanning) "Scanning…" else "Rescan library") },
+                        onClick = { moreMenu = false; vm.rescan() }
+                    )
                 }
             }
         }
@@ -215,20 +227,40 @@ fun VActionRow(list: List<VideoItem>, label: String) {
 fun VideosTab(vm: VideoViewModel) {
     val list = vm.videos
     val ctx = LocalContext.current
+    val cont = remember(list, vm.resume) { list.filter { (vm.resume[it.id] ?: 0L) > 3000L }.take(12) }
     if (list.isEmpty()) {
         Empty(
             when {
                 vm.loading -> "Scanning your videos…"
                 vm.query.isNotBlank() -> "No matches"
-                vm.raw.isNotEmpty() -> "All video folders are hidden.\nOpen ⋮ → Video folders to show some."
-                else -> "No videos found.\nCheck permission or rescan from ⋮."
+                vm.raw.isNotEmpty() -> "All video folders are hidden or private.\nOpen ⋮ → Video folders to show some."
+                else -> "No videos found.\nCheck permission or tap ⋮ → Rescan library."
             }
         )
     } else {
         val arrow = if (vm.ascending) "↑" else "↓"
-        LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
-            item { VActionRow(list, "${videosLabel(list.size)} • ${vm.sortField.label} $arrow") }
-            itemsIndexed(list, key = { _, v -> v.id }) { i, v -> VideoRow(vm, v) { openVideo(ctx, list, i) } }
+        val label = "${videosLabel(list.size)} • ${vm.sortField.label} $arrow"
+        if (Look.layout == 0) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
+                if (cont.isNotEmpty() && vm.query.isBlank()) item { ContinueRow(vm, cont) }
+                item { VActionRow(list, label) }
+                itemsIndexed(list, key = { _, v -> v.id }) { i, v ->
+                    VideoRow(vm, v, Modifier.animateItem()) { openVideo(ctx, list, i) }
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive((Look.gridMin + 40).dp),
+                contentPadding = PaddingValues(Look.gap.dp),
+                horizontalArrangement = Arrangement.spacedBy(Look.gap.dp),
+                verticalArrangement = Arrangement.spacedBy(Look.gap.dp)
+            ) {
+                if (cont.isNotEmpty() && vm.query.isBlank()) item(span = { GridItemSpan(maxLineSpan) }) { ContinueRow(vm, cont) }
+                item(span = { GridItemSpan(maxLineSpan) }) { VActionRow(list, label) }
+                itemsIndexed(list, key = { _, v -> v.id }) { i, v ->
+                    VideoTile(vm, v, Modifier.animateItem()) { openVideo(ctx, list, i) }
+                }
+            }
         }
     }
 }
@@ -248,17 +280,25 @@ fun VideoThumb(v: VideoItem, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun VideoRow(vm: VideoViewModel, v: VideoItem, onClick: () -> Unit) {
+fun VideoRow(vm: VideoViewModel, v: VideoItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val selected = v.id in vm.selection
     val frac = vm.resume[v.id]?.let {
         if (v.durationMs > 0) (it.toFloat() / v.durationMs).coerceIn(0f, 1f) else 0f
     } ?: 0f
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+        modifier.fillMaxWidth()
+            .background(if (selected) Pal.Accent.copy(alpha = 0.14f) else Color.Transparent)
+            .combinedClickable(
+                onClick = { if (vm.selecting) vm.toggleSelect(v.id) else onClick() },
+                onLongClick = { vm.toggleSelect(v.id) }
+            )
+            .padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
+        Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(Look.radius.coerceAtMost(14).dp))) {
             VideoThumb(v, Modifier.fillMaxSize())
             Text(
                 fmtTime(v.durationMs), color = Color.White, fontSize = 11.sp,
@@ -272,6 +312,11 @@ fun VideoRow(vm: VideoViewModel, v: VideoItem, onClick: () -> Unit) {
                     color = Pal.Accent,
                     trackColor = Color(0x66000000)
                 )
+            }
+            if (selected) {
+                Box(Modifier.fillMaxSize().background(Color(0xAA000000)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.CheckCircle, null, tint = Pal.Accent)
+                }
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -287,9 +332,54 @@ fun VideoRow(vm: VideoViewModel, v: VideoItem, onClick: () -> Unit) {
                     text = { Text("Play from start") },
                     onClick = { Store.setResume(v.id, 0L); vm.refreshResume(); menu = false; onClick() }
                 )
+                DropdownMenuItem(text = { Text("Select") }, onClick = { vm.toggleSelect(v.id); menu = false })
+                DropdownMenuItem(
+                    text = { Text("Move to private folder") },
+                    onClick = { vm.moveToVault(listOf(v.id)); menu = false; Toasts.show("Moved to private folder") }
+                )
                 DropdownMenuItem(text = { Text("Details") }, onClick = { vm.infoFor = v; menu = false })
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun VideoTile(vm: VideoViewModel, v: VideoItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val selected = v.id in vm.selection
+    val frac = vm.resume[v.id]?.let {
+        if (v.durationMs > 0) (it.toFloat() / v.durationMs).coerceIn(0f, 1f) else 0f
+    } ?: 0f
+    Column(
+        modifier.tileBg(selected)
+            .combinedClickable(
+                onClick = { if (vm.selecting) vm.toggleSelect(v.id) else onClick() },
+                onLongClick = { vm.toggleSelect(v.id) }
+            )
+            .padding(8.dp)
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape((Look.radius - 4).coerceAtLeast(4).dp))) {
+            VideoThumb(v, Modifier.fillMaxSize())
+            Text(
+                fmtTime(v.durationMs), color = Color.White, fontSize = 11.sp,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                    .background(Color(0xAA000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+            if (frac > 0.01f) {
+                LinearProgressIndicator(
+                    progress = { frac },
+                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp),
+                    color = Pal.Accent, trackColor = Color(0x66000000)
+                )
+            }
+            if (selected) {
+                Box(Modifier.fillMaxSize().background(Color(0xAA000000)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.CheckCircle, null, tint = Pal.Accent)
+                }
+            }
+        }
+        Text(v.title, color = Pal.Text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp))
     }
 }
 
@@ -298,19 +388,35 @@ fun VFolderList(vm: VideoViewModel) {
     val groups = vm.folders
     if (groups.isEmpty()) {
         Empty(if (vm.loading) "Scanning your videos…" else "Nothing here yet")
-    } else {
+    } else if (Look.layout == 0) {
         LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
             items(groups, key = { it.key }) { g ->
                 Row(
                     Modifier.fillMaxWidth().clickable { vm.detailKey = g.key }.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    VideoThumb(g.items.first(), Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)))
+                    VideoThumb(g.items.first(), Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(Look.radius.coerceAtMost(14).dp)))
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(g.title, color = Pal.Text, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(g.subtitle, color = Pal.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                }
+            }
+        }
+    } else {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive((Look.gridMin + 40).dp),
+            contentPadding = PaddingValues(Look.gap.dp),
+            horizontalArrangement = Arrangement.spacedBy(Look.gap.dp),
+            verticalArrangement = Arrangement.spacedBy(Look.gap.dp)
+        ) {
+            items(groups, key = { it.key }) { g ->
+                Column(Modifier.tileBg().clickable { vm.detailKey = g.key }.padding(8.dp)) {
+                    VideoThumb(g.items.first(), Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape((Look.radius - 4).coerceAtLeast(4).dp)))
+                    Text(g.title, color = Pal.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                    Text(videosLabel(g.items.size), color = Pal.Muted, fontSize = 12.sp)
                 }
             }
         }
@@ -320,20 +426,72 @@ fun VFolderList(vm: VideoViewModel) {
 @Composable
 fun VDetail(vm: VideoViewModel, g: VGroup) {
     val ctx = LocalContext.current
-    Row(
-        Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = { vm.detailKey = null }) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Pal.Text)
-        }
-        Column(Modifier.weight(1f)) {
-            Text(g.title, color = Pal.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(g.subtitle, color = Pal.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (vm.selecting) {
+        VSelectionBar(vm, g.items)
+    } else {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { vm.detailKey = null }) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Pal.Text)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(g.title, color = Pal.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(g.subtitle, color = Pal.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
-        item { VActionRow(g.items, videosLabel(g.items.size)) }
-        itemsIndexed(g.items, key = { _, v -> v.id }) { i, v -> VideoRow(vm, v) { openVideo(ctx, g.items, i) } }
+    if (Look.layout == 0) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
+            item { VActionRow(g.items, videosLabel(g.items.size)) }
+            itemsIndexed(g.items, key = { _, v -> v.id }) { i, v ->
+                VideoRow(vm, v, Modifier.animateItem()) { openVideo(ctx, g.items, i) }
+            }
+        }
+    } else {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive((Look.gridMin + 40).dp),
+            contentPadding = PaddingValues(Look.gap.dp),
+            horizontalArrangement = Arrangement.spacedBy(Look.gap.dp),
+            verticalArrangement = Arrangement.spacedBy(Look.gap.dp)
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) { VActionRow(g.items, videosLabel(g.items.size)) }
+            itemsIndexed(g.items, key = { _, v -> v.id }) { i, v ->
+                VideoTile(vm, v, Modifier.animateItem()) { openVideo(ctx, g.items, i) }
+            }
+        }
+    }
+}
+
+@Composable
+fun ContinueRow(vm: VideoViewModel, list: List<VideoItem>) {
+    val ctx = LocalContext.current
+    Column(Modifier.padding(top = 4.dp)) {
+        Text("Continue watching", color = Pal.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(list, key = { it.id }) { v ->
+                val pos = vm.resume[v.id] ?: 0L
+                val frac = if (v.durationMs > 0) (pos.toFloat() / v.durationMs).coerceIn(0f, 1f) else 0f
+                Column(Modifier.width(176.dp).clickable { openVideo(ctx, list, list.indexOf(v)) }) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp))) {
+                        VideoThumb(v, Modifier.fillMaxSize())
+                        Box(
+                            Modifier.align(Alignment.Center).size(40.dp).clip(CircleShape).background(Color(0x88000000)),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Rounded.PlayArrow, null, tint = Color.White) }
+                        LinearProgressIndicator(
+                            progress = { frac },
+                            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp),
+                            color = Pal.Accent, trackColor = Color(0x66000000)
+                        )
+                    }
+                    Text(v.title, color = Pal.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 6.dp))
+                    Text("${fmtTime(v.durationMs - pos)} left", color = Pal.Muted, fontSize = 11.sp)
+                }
+            }
+        }
     }
 }

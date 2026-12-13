@@ -27,7 +27,7 @@ class PlaybackService : MediaSessionService() {
         // FFmpeg decoders as fallback (AC3/DTS/ALAC/etc.), float PCM for hi-res FLAC/WAV.
         val renderers = NextRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            .setEnableAudioFloatOutput(true)
+            .setEnableAudioFloatOutput(Store.hiRes)
         val player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -44,9 +44,14 @@ class PlaybackService : MediaSessionService() {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 AudioFx.attach(audioSessionId)
             }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                // music started -> make sure a video (possibly in PiP) is not also playing
+                if (isPlaying) Playback.video?.pause()
+            }
         })
-        AudioFx.attach(player.audioSessionId)
         exo = player
+        AudioFx.attach(player.audioSessionId)
         session = MediaSession.Builder(this, player).build()
     }
 
