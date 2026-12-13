@@ -1,6 +1,6 @@
 package com.balaji.resonance
 
-import androidx.compose.runtime.LaunchedEffec
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
