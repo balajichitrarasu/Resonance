@@ -17,6 +17,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.session.MediaController
@@ -241,6 +242,9 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var sleepEndAt by mutableLongStateOf(0L)
         private set
+    var sleepAfterTrack by mutableStateOf(false)
+        private set
+    val sleepActive: Boolean get() = sleepEndAt > 0L || sleepAfterTrack
     var queue by mutableStateOf<List<Long>>(emptyList())
         private set
     var queueIndex by mutableIntStateOf(0)
@@ -257,7 +261,7 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
     val progress: Float
         get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 
-    fun changeMasterVolume(v: Float) {
+    fun setMasterVolume(v: Float) {
         masterVolume = v
         Store.masterVolume = v
         AudioFx.refreshVolume()
@@ -294,11 +298,30 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            mediaItem?.mediaId?.toLongOrNull()?.let { recordPlay(it) }
+            if (controller?.playWhenReady == true) mediaItem?.mediaId?.toLongOrNull()?.let { recordPlay(it) }
         }
 
         override fun onTracksChanged(tracks: Tracks) {
             tech = describeTech(tracks)
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val c = controller ?: return
+            Toasts.show("Can't play this file, skipping", true)
+            if (c.hasNextMediaItem()) {
+                c.seekToNextMediaItem()
+                c.prepare()
+                c.play()
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) saveSession()
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepAfterTrack) {
+                sleepAfterTrack = false
+                PlaybackService.exo?.pauseAtEndOfMediaItems = false
+                sleepEndAt = 0L
+            }
         }
     }
 
@@ -312,6 +335,7 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
                 c.addListener(listener)
                 sync(c)
                 rebuildQueue(c)
+                tryRestore()
             } catch (_: Exception) {
             }
         }, ContextCompat.getMainExecutor(app))
@@ -339,6 +363,31 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
         queue = (0 until p.mediaItemCount).map { p.getMediaItemAt(it).mediaId.toLongOrNull() ?: -1L }
     }
 
+    /** Remember the queue + position so the next launch continues where you stopped. */
+    fun saveSession() {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return
+        val id = c.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        Store.putLongs("sess_q", queue)
+        Store.sessId = id
+        Store.sessPos = c.currentPosition
+    }
+
+    private var restored = false
+
+    private fun tryRestore() {
+        if (restored) return
+        val c = controller ?: return
+        if (raw.isEmpty()) return
+        restored = true
+        if (!Store.restoreQueue || c.mediaItemCount > 0) return
+        val list = Store.getLongs("sess_q").mapNotNull { rawById[it] }
+        if (list.isEmpty()) return
+        val idx = list.indexOfFirst { it.id == Store.sessId }.coerceAtLeast(0)
+        c.setMediaItems(list.map { it.toItem() }, idx, Store.sessPos)
+        c.prepare()
+    }
+
     fun refreshPosition() {
         controller?.let {
             positionMs = it.currentPosition
@@ -355,6 +404,7 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         raw = l
         loading = false
+        tryRestore()
     }
 
     fun load() {
@@ -489,15 +539,25 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun changePlaybackSpeed(s: Float) { controller?.setPlaybackSpeed(s) }
+    fun setSpeed(s: Float) { controller?.setPlaybackSpeed(s) }
 
     fun setSkipSilence(v: Boolean) {
         Store.skipSilence = v
         PlaybackService.exo?.skipSilenceEnabled = v
     }
 
+    fun setSleepEndOfTrack() {
+        sleepJob?.cancel()
+        sleepEndAt = 0L
+        sleepAfterTrack = true
+        PlaybackService.exo?.pauseAtEndOfMediaItems = true
+        Toasts.show("Music will pause when this track ends")
+    }
+
     fun setSleep(minutes: Int) {
         sleepJob?.cancel()
+        sleepAfterTrack = false
+        PlaybackService.exo?.pauseAtEndOfMediaItems = false
         if (minutes <= 0) {
             sleepEndAt = 0L
             return

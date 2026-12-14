@@ -1,7 +1,18 @@
 package com.balaji.resonance
 
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -51,6 +62,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Movie
@@ -89,10 +106,10 @@ import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------- shared bits
 @Composable
-fun ScreenFrame(title: String, trailing: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+fun ScreenFrame(title: String, trailing: @Composable () -> Unit = {}, onBack: () -> Unit = { Nav.back() }, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize().background(Pal.Bg).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { Nav.back() }) {
+            IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Pal.Text)
             }
             Text(title, color = Pal.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -202,7 +219,7 @@ fun ChooserScreen(avm: PlayerViewModel, vvm: VideoViewModel) {
         else -> "NIGHT OWL MODE"
     }
     fun pick(s: Screen) {
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (Store.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         Nav.go(s)
     }
 
@@ -265,14 +282,11 @@ fun ChooserScreen(avm: PlayerViewModel, vvm: VideoViewModel) {
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            Row(
-                Modifier.fillMaxWidth().entrance(shown, 450),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                QuickPill("Visualizer", Icons.Rounded.GraphicEq, Modifier.weight(1f)) { Nav.go(Screen.VISUALIZER) }
-                QuickPill("Private", Icons.Rounded.Lock, Modifier.weight(1f)) { Nav.go(Screen.VAULT) }
-                QuickPill("Settings", Icons.Rounded.Settings, Modifier.weight(1f)) { Nav.go(Screen.SETTINGS) }
-            }
+            Text(
+                "Developed by Lawlite \uD83E\uDD0D", color = Pal.Muted, fontSize = 12.sp, letterSpacing = 1.5.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp).entrance(shown, 450)
+            )
         }
     }
 }
@@ -292,6 +306,7 @@ fun ModeCard(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .background(Brush.linearGradient(listOf(c1.copy(alpha = 0.22f), Pal.Surface, c2.copy(alpha = 0.16f))))
+            .background(Brush.radialGradient(listOf(c1.copy(alpha = 0.20f), Color.Transparent), center = Offset(0f, 0f), radius = 700f))
             .border(1.dp, Brush.linearGradient(listOf(c1.copy(alpha = 0.7f), Color.Transparent, c2.copy(alpha = 0.5f))), shape)
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -322,76 +337,203 @@ fun ModeCard(
 }
 
 // ---------------------------------------------------------------- settings
+enum class SPage { HOME, APPEARANCE, MUSIC_UI, VIDEO, LIBRARY, SOUND, PRIVACY, STARTUP, ABOUT }
+
 @Composable
 fun SettingsScreen(avm: PlayerViewModel, vvm: VideoViewModel) {
-    var accent by remember { mutableStateOf(Store.accentIdx) }
-    var start by remember { mutableStateOf(Store.startMode) }
-    var skip by remember { mutableStateOf(Store.skipSilence) }
-    var minSec by remember { mutableStateOf(Store.minAudioSec) }
-    var minMenu by remember { mutableStateOf(false) }
-    var theme by remember { mutableStateOf(Store.themeIdx) }
-    var seekStep by remember { mutableStateOf(Store.seekStep) }
-    var hideDelay by remember { mutableStateOf(Store.hideDelay) }
-    var cap by remember { mutableStateOf(Store.volumeCap) }
-    var headroom by remember { mutableStateOf(Store.autoHeadroom) }
-    var hires by remember { mutableStateOf(Store.hiRes) }
+    var page by remember { mutableStateOf(SPage.HOME) }
+    BackHandler(page != SPage.HOME) { page = SPage.HOME }
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
+        label = "settings"
+    ) { p ->
+        when (p) {
+            SPage.HOME -> SettingsHome(avm, vvm) { page = it }
+            SPage.APPEARANCE -> AppearancePage { page = SPage.HOME }
+            SPage.MUSIC_UI -> MusicUiPage { page = SPage.HOME }
+            SPage.VIDEO -> VideoSettingsPage { page = SPage.HOME }
+            SPage.LIBRARY -> LibraryPage(avm, vvm) { page = SPage.HOME }
+            SPage.SOUND -> SoundPage(avm) { page = SPage.HOME }
+            SPage.PRIVACY -> PrivacyPage { page = SPage.HOME }
+            SPage.STARTUP -> StartupPage { page = SPage.HOME }
+            SPage.ABOUT -> AboutPage { page = SPage.HOME }
+        }
+    }
+}
 
+@Composable
+fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp)).background(Pal.Surface),
+        content = content
+    )
+}
+
+@Composable
+fun CategoryRow(icon: ImageVector, tint: Color, title: String, subtitle: String, divider: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(tint.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, tint = tint) }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Pal.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = Pal.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Pal.Muted)
+    }
+    if (divider) HorizontalDivider(color = Pal.Bg, modifier = Modifier.padding(start = 72.dp))
+}
+
+@Composable
+fun SubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ScreenFrame(title, onBack = onBack) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            content()
+            Spacer(Modifier.height(28.dp))
+        }
+    }
+}
+
+@Composable
+fun SettingsHome(avm: PlayerViewModel, vvm: VideoViewModel, go: (SPage) -> Unit) {
+    val startLabel = when (Store.startMode) { "audio" -> "Opens Music"; "video" -> "Opens Videos"; else -> "Ask every time" }
     ScreenFrame("Settings") {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            SectionTitle("Appearance")
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                AccentPresets.forEachIndexed { i, p ->
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(p.a).clickable {
-                            accent = i; Store.accentIdx = i; applyAccent(i)
-                        },
-                        contentAlignment = Alignment.Center
-                    ) { if (accent == i) Icon(Icons.Rounded.Check, null, tint = Color.Black) }
-                }
+            SectionTitle("Personalise")
+            SettingsGroup {
+                CategoryRow(Icons.Rounded.Palette, Pal.Accent, "Appearance",
+                    "${Themes[Store.themeIdx.coerceIn(0, Themes.lastIndex)].name} theme • accent • layout & tiles") { go(SPage.APPEARANCE) }
+                CategoryRow(Icons.Rounded.MusicNote, Pal.Accent2, "Music UI",
+                    "Play button, seek bar, artwork") { go(SPage.MUSIC_UI) }
+                CategoryRow(Icons.Rounded.Movie, Color(0xFFFFB86B), "Video player",
+                    "Seek step, auto-hide, aspect ratio", divider = false) { go(SPage.VIDEO) }
             }
+            SectionTitle("Library & sound")
+            SettingsGroup {
+                CategoryRow(Icons.Rounded.Folder, Color(0xFF7DD3A8), "Library",
+                    "${avm.all.size} songs • ${vvm.all.size} videos • folders & rescan") { go(SPage.LIBRARY) }
+                CategoryRow(Icons.Rounded.Tune, Color(0xFFFF7AB6), "Sound",
+                    "Equalizer, volume limit, visualizer", divider = false) { go(SPage.SOUND) }
+            }
+            SectionTitle("Security & startup")
+            SettingsGroup {
+                CategoryRow(Icons.Rounded.Lock, Color(0xFFFF6B6B), "Privacy & security",
+                    if (Vault.hasLock()) "Private folder locked with ${Store.vaultMethod}" else "Private folder not set up") { go(SPage.PRIVACY) }
+                CategoryRow(Icons.Rounded.Home, Color(0xFF8AB4FF), "Startup", startLabel, divider = false) { go(SPage.STARTUP) }
+            }
+            SectionTitle("More")
+            SettingsGroup {
+                CategoryRow(Icons.Rounded.Info, Pal.Muted, "About",
+                    "Resonance 3.2 • Developed by Lawlite \uD83E\uDD0D", divider = false) { go(SPage.ABOUT) }
+            }
+            Spacer(Modifier.height(28.dp))
+        }
+    }
+}
 
-            SectionTitle("Theme")
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Themes.forEachIndexed { i, th -> Chip(th.name, theme == i) { theme = i; Store.themeIdx = i; applyTheme(i) } }
+@Composable
+fun AppearancePage(onBack: () -> Unit) {
+    var accent by remember { mutableStateOf(Store.accentIdx) }
+    var theme by remember { mutableStateOf(Store.themeIdx) }
+    SubPage("Appearance", onBack) {
+        SectionTitle("Accent colour")
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            AccentPresets.forEachIndexed { i, p ->
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(p.a).clickable {
+                        accent = i; Store.accentIdx = i; applyAccent(i)
+                    },
+                    contentAlignment = Alignment.Center
+                ) { if (accent == i) Icon(Icons.Rounded.Check, null, tint = Color.Black) }
             }
+        }
+        SectionTitle("Theme")
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Themes.forEachIndexed { i, th -> Chip(th.name, theme == i) { theme = i; Store.themeIdx = i; applyTheme(i) } }
+        }
+        SectionTitle("Layout & tiles")
+        OptionRow("Layout", listOf("List", "Grid", "Compact grid"), Look.layout) { Look.layout = it; Store.layoutMode = it }
+        OptionRow("Tile size", listOf("Small", "Medium", "Large"), Look.tile) { Look.tile = it; Store.tileSize = it }
+        OptionRow("Tile style", listOf("Glass", "Solid", "Outline"), Look.style) { Look.style = it; Store.tileStyle = it }
+        val sl = SliderDefaults.colors(thumbColor = Pal.Accent, activeTrackColor = Pal.Accent, inactiveTrackColor = Pal.Surface2)
+        Text("Corner radius: ${Look.radius} dp", color = Pal.Text, modifier = Modifier.padding(start = 20.dp, top = 12.dp))
+        Slider(
+            value = Look.radius.toFloat(),
+            onValueChange = { Look.radius = it.roundToInt(); Store.cornerRadius = it.roundToInt() },
+            valueRange = 0f..32f, colors = sl, modifier = Modifier.padding(horizontal = 12.dp)
+        )
+        Text("Spacing: ${Look.gap} dp", color = Pal.Text, modifier = Modifier.padding(start = 20.dp))
+        Slider(
+            value = Look.gap.toFloat(),
+            onValueChange = { Look.gap = it.roundToInt(); Store.tileGap = it.roundToInt() },
+            valueRange = 0f..20f, colors = sl, modifier = Modifier.padding(horizontal = 12.dp)
+        )
+    }
+}
 
-            SectionTitle("Layout & tiles")
-            Text("Layout", color = Pal.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("List", "Grid", "Compact grid").forEachIndexed { i, n ->
-                    Chip(n, Look.layout == i) { Look.layout = i; Store.layoutMode = i }
-                }
+@Composable
+fun MusicUiPage(onBack: () -> Unit) {
+    SubPage("Music UI", onBack) {
+        MusicUiPreview()
+        OptionRow("Play button", listOf("Gradient", "Glass ring", "Squircle", "Solid", "Outline"), MusicUi.play) { MusicUi.play = it; Store.mpPlay = it }
+        OptionRow("Control buttons", listOf("Plain", "Glass", "Outlined"), MusicUi.ctrl) { MusicUi.ctrl = it; Store.mpCtrl = it }
+        OptionRow("Seek bar", listOf("Classic", "Thin dot", "Wavy", "Waveform bars", "Gradient pill"), MusicUi.seek) { MusicUi.seek = it; Store.mpSeek = it }
+        OptionRow("Artwork", listOf("Rounded", "Vinyl (spins)", "Square", "Big round"), MusicUi.art) { MusicUi.art = it; Store.mpArt = it }
+        OptionRow("Now Playing background", listOf("Album tint", "Solid", "Accent glow"), MusicUi.bg) { MusicUi.bg = it; Store.mpBg = it }
+        Spacer(Modifier.height(8.dp))
+        SettingsGroup {
+            SettingRow("Show format badge", "MP3 • 44.1 kHz • 320 kbps under the title") {
+                Switch(checked = MusicUi.tech, onCheckedChange = { MusicUi.tech = it; Store.mpTech = it }, colors = switchColors())
             }
-            Text("Tile size", color = Pal.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("Small", "Medium", "Large").forEachIndexed { i, n ->
-                    Chip(n, Look.tile == i) { Look.tile = i; Store.tileSize = i }
-                }
-            }
-            Text("Tile style", color = Pal.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("Glass", "Solid", "Outline").forEachIndexed { i, n ->
-                    Chip(n, Look.style == i) { Look.style = i; Store.tileStyle = i }
-                }
-            }
-            val sl = SliderDefaults.colors(thumbColor = Pal.Accent, activeTrackColor = Pal.Accent, inactiveTrackColor = Pal.Surface2)
-            Text("Corner radius: ${Look.radius} dp", color = Pal.Text, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
-            Slider(
-                value = Look.radius.toFloat(),
-                onValueChange = { Look.radius = it.roundToInt(); Store.cornerRadius = it.roundToInt() },
-                valueRange = 0f..32f, colors = sl, modifier = Modifier.padding(horizontal = 12.dp)
-            )
-            Text("Spacing: ${Look.gap} dp", color = Pal.Text, modifier = Modifier.padding(start = 20.dp))
-            Slider(
-                value = Look.gap.toFloat(),
-                onValueChange = { Look.gap = it.roundToInt(); Store.tileGap = it.roundToInt() },
-                valueRange = 0f..20f, colors = sl, modifier = Modifier.padding(horizontal = 12.dp)
-            )
+        }
+    }
+}
 
-            SectionTitle("Library")
+@Composable
+fun VideoSettingsPage(onBack: () -> Unit) {
+    var seekStep by remember { mutableStateOf(Store.seekStep) }
+    var hideDelay by remember { mutableStateOf(Store.hideDelay) }
+    var aspect by remember { mutableStateOf(Store.aspectMode) }
+    SubPage("Video player", onBack) {
+        OptionRow("Seek step (double-tap and buttons)", listOf(5, 10, 30).map { "$it s" }, listOf(5, 10, 30).indexOf(seekStep)) {
+            seekStep = listOf(5, 10, 30)[it]; Store.seekStep = seekStep
+        }
+        OptionRow(
+            "Auto-hide controls (Never = they stay on screen)",
+            listOf("Never hide", "2 s", "3 s", "5 s", "8 s"),
+            listOf(0, 2, 3, 5, 8).indexOf(hideDelay)
+        ) { hideDelay = listOf(0, 2, 3, 5, 8)[it]; Store.hideDelay = hideDelay }
+        OptionRow(
+            "Default aspect ratio",
+            listOf("Fit", "Fill (crop)", "Stretch", "Original", "16:9", "4:3"),
+            aspect
+        ) { aspect = it; Store.aspectMode = it }
+        Spacer(Modifier.height(8.dp))
+        SettingsGroup {
+            val ms = Store.lastStartMs
+            SettingRow("Last video start time", if (ms > 0) "$ms ms from tap to first frame" else "Play a video to measure")
+            SettingRow("Gestures", "Swipe left side = brightness, right side = volume, horizontal = seek, hold = 2x speed, double-tap = skip")
+        }
+    }
+}
+
+@Composable
+fun LibraryPage(avm: PlayerViewModel, vvm: VideoViewModel, onBack: () -> Unit) {
+    var minSec by remember { mutableStateOf(Store.minAudioSec) }
+    var minMenu by remember { mutableStateOf(false) }
+    SubPage("Library", onBack) {
+        SectionTitle("Folders")
+        SettingsGroup {
             SettingRow(
                 "Music folders",
                 "${avm.folderStats.count { it.path !in avm.excluded }} of ${avm.folderStats.size} folders shown",
@@ -402,6 +544,9 @@ fun SettingsScreen(avm: PlayerViewModel, vvm: VideoViewModel) {
                 "${vvm.folderStats.count { it.path !in vvm.excluded }} of ${vvm.folderStats.size} folders shown",
                 { Nav.go(Screen.VIDEO_FOLDERS) }
             )
+        }
+        SectionTitle("Filtering")
+        SettingsGroup {
             Box {
                 SettingRow(
                     "Ignore short audio",
@@ -417,11 +562,34 @@ fun SettingsScreen(avm: PlayerViewModel, vvm: VideoViewModel) {
                     }
                 }
             }
-            SettingRow("Rescan libraries", if (avm.scanning) "Scanning…" else "Find new, changed and deleted files", { avm.rescan() })
+        }
+        SectionTitle("Maintenance")
+        SettingsGroup {
+            SettingRow(
+                "Rescan libraries",
+                if (avm.scanning) "Scanning…" else "Find new, changed and deleted files",
+                { avm.rescan() }
+            )
+            SettingRow("Auto refresh", "The library also refreshes by itself when files are added or removed")
+        }
+    }
+}
 
-            SectionTitle("Music playback")
+@Composable
+fun SoundPage(avm: PlayerViewModel, onBack: () -> Unit) {
+    var skip by remember { mutableStateOf(Store.skipSilence) }
+    var cap by remember { mutableStateOf(Store.volumeCap) }
+    var headroom by remember { mutableStateOf(Store.autoHeadroom) }
+    var hires by remember { mutableStateOf(Store.hiRes) }
+    SubPage("Sound", onBack) {
+        SectionTitle("Tools")
+        SettingsGroup {
             SettingRow("Equalizer, bass boost, loudness", "Tune the sound", { Nav.go(Screen.EQ) })
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            SettingRow("Music visualizer", "7 animated styles", { Nav.go(Screen.VISUALIZER) })
+        }
+        SectionTitle("Volume safety")
+        SettingsGroup {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                 Text("Volume limit: ${(cap * 100).roundToInt()}%", color = Pal.Text, fontSize = 16.sp)
                 Text("Caps the app's output level to protect your ears and speakers.", color = Pal.Muted, fontSize = 13.sp)
                 Slider(
@@ -434,30 +602,49 @@ fun SettingsScreen(avm: PlayerViewModel, vvm: VideoViewModel) {
             SettingRow("Anti-distortion headroom", "Lowers level automatically when EQ or bass boost would clip") {
                 Switch(checked = headroom, onCheckedChange = { headroom = it; Store.autoHeadroom = it; AudioFx.refreshVolume() }, colors = switchColors())
             }
+        }
+        SectionTitle("Playback quality")
+        SettingsGroup {
             SettingRow("Hi-res float output", "For 24-bit files. Off is safest; may distort on some phones. Applies after you close and reopen the app.") {
                 Switch(checked = hires, onCheckedChange = { hires = it; Store.hiRes = it }, colors = switchColors())
             }
             SettingRow("Skip silence", "Trim silent gaps inside tracks") {
                 Switch(checked = skip, onCheckedChange = { skip = it; avm.setSkipSilence(it) }, colors = switchColors())
             }
+        }
+    }
+}
 
-            SectionTitle("Video player")
-            Text("Seek step (double-tap and buttons)", color = Pal.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf(5, 10, 30).forEach { s -> Chip("$s s", seekStep == s) { seekStep = s; Store.seekStep = s } }
-            }
-            Text("Hide controls after", color = Pal.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf(2, 3, 5, 8).forEach { s -> Chip("$s s", hideDelay == s) { hideDelay = s; Store.hideDelay = s } }
-            }
-            val ms = Store.lastStartMs
-            SettingRow("Last video start time", if (ms > 0) "$ms ms from tap to first frame" else "Play a video to measure")
+@Composable
+fun PrivacyPage(onBack: () -> Unit) {
+    SubPage("Privacy & security", onBack) {
+        SectionTitle("Private folder")
+        SettingsGroup {
+            SettingRow(
+                "Open private folder",
+                if (Vault.hasLock()) "Locked with ${Store.vaultMethod} • fingerprint ${if (Store.vaultBio) "on" else "off"}" else "Set up a PIN, pattern or fingerprint",
+                { Nav.go(Screen.VAULT) }
+            )
+            SettingRow(
+                "How it works",
+                "Private songs and videos are hidden from your library, playlists and search, and the private screen blocks screenshots. Files stay where they are; they are not encrypted."
+            )
+        }
+        SectionTitle("Data")
+        SettingsGroup {
+            SettingRow("Offline only", "Resonance has no internet permission. Nothing leaves your device.")
+        }
+    }
+}
 
-            SectionTitle("Privacy & extras")
-            SettingRow("Private folder", "PIN, pattern or fingerprint", { Nav.go(Screen.VAULT) })
-            SettingRow("Music visualizer", "7 animated styles", { Nav.go(Screen.VISUALIZER) })
-
-            SectionTitle("When the app opens")
+@Composable
+fun StartupPage(onBack: () -> Unit) {
+    var start by remember { mutableStateOf(Store.startMode) }
+    var restore by remember { mutableStateOf(Store.restoreQueue) }
+    var haptics by remember { mutableStateOf(Store.haptics) }
+    SubPage("Startup", onBack) {
+        SectionTitle("When the app opens")
+        SettingsGroup {
             listOf("" to "Ask me every time", "audio" to "Open Music", "video" to "Open Videos").forEach { (key, label) ->
                 SettingRow(label, null, { start = key; Store.startMode = key }) {
                     RadioButton(
@@ -467,7 +654,33 @@ fun SettingsScreen(avm: PlayerViewModel, vvm: VideoViewModel) {
                     )
                 }
             }
-            Spacer(Modifier.height(24.dp))
+        }
+        SectionTitle("Behaviour")
+        SettingsGroup {
+            SettingRow("Restore last queue", "Continue the last song where you stopped when you reopen the app") {
+                Switch(checked = restore, onCheckedChange = { restore = it; Store.restoreQueue = it }, colors = switchColors())
+            }
+            SettingRow("Haptic feedback", "Gentle vibration on play and selection") {
+                Switch(checked = haptics, onCheckedChange = { haptics = it; Store.haptics = it }, colors = switchColors())
+            }
+        }
+    }
+}
+
+@Composable
+fun AboutPage(onBack: () -> Unit) {
+    SubPage("About", onBack) {
+        SettingsGroup {
+            SettingRow("Resonance", "Version 3.2")
+            SettingRow("Developed by", "Lawlite \uD83E\uDD0D")
+        }
+        SectionTitle("Technology")
+        SettingsGroup {
+            SettingRow("Playback engine", "Media3 ExoPlayer with FFmpeg software decoders as fallback")
+            SettingRow(
+                "Formats",
+                "Audio: MP3, AAC/M4A, FLAC, WAV, OGG, Opus, AC3, DTS and more. Video: MP4, MKV, WebM, AVI, MOV, TS and more. Final support depends on your phone's codecs."
+            )
         }
     }
 }
@@ -647,4 +860,35 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) { Text(label, color = if (selected) Color.Black else Pal.Text, fontSize = 13.sp) }
+}
+
+
+@Composable
+fun OptionRow(title: String, options: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    Text(title, color = Pal.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        options.forEachIndexed { i, n -> Chip(n, selected == i) { onPick(i) } }
+    }
+}
+
+@Composable
+fun MusicUiPreview() {
+    var p by remember { mutableFloatStateOf(0.45f) }
+    Column(
+        Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp)).background(Pal.Surface).padding(16.dp)
+    ) {
+        SeekBar(value = p, playing = true, onChange = { p = it }, onDone = {})
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            CtrlButton(Icons.Rounded.Shuffle, {}, size = 42.dp, active = true)
+            CtrlButton(Icons.Rounded.SkipPrevious, {}, size = 50.dp)
+            PlayButton(true, 62.dp) {}
+            CtrlButton(Icons.Rounded.SkipNext, {}, size = 50.dp)
+            CtrlButton(Icons.Rounded.Repeat, {}, size = 42.dp)
+        }
+    }
 }

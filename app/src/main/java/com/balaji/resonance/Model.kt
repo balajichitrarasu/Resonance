@@ -236,3 +236,19 @@ object Look {
     val gridMin: Int
         get() = if (layout == 2) 92 else when (tile) { 0 -> 120; 2 -> 190; else -> 150 }
 }
+
+
+/** Customisable Now Playing look (Settings -> Music UI). */
+object MusicUi {
+    var play by mutableIntStateOf(0)   // 0 gradient, 1 glass ring, 2 squircle, 3 solid, 4 outline
+    var ctrl by mutableIntStateOf(1)   // 0 plain, 1 glass, 2 outlined
+    var seek by mutableIntStateOf(0)   // 0 classic, 1 thin+dot, 2 wavy, 3 waveform bars, 4 gradient pill
+    var art by mutableIntStateOf(0)    // 0 rounded, 1 vinyl, 2 square, 3 big round
+    var bg by mutableIntStateOf(0)     // 0 album tint, 1 solid, 2 accent glow
+    var tech by mutableStateOf(true)
+
+    fun load() {
+        play = Store.mpPlay; ctrl = Store.mpCtrl; seek = Store.mpSeek
+        art = Store.mpArt; bg = Store.mpBg; tech = Store.mpTech
+    }
+}

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -270,12 +272,13 @@ fun VideoThumb(v: VideoItem, modifier: Modifier) {
     val ctx = LocalContext.current
     var bmp by remember(v.id) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(v.id) { bmp = ArtLoader.loadVideo(ctx, v, 320, 180) }
+    val fade by animateFloatAsState(if (bmp != null) 1f else 0f, tween(280), label = "thumbfade")
     Box(
         modifier.background(Brush.linearGradient(listOf(Pal.Surface2, Pal.Surface))),
         contentAlignment = Alignment.Center
     ) {
         val b = bmp
-        if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize().graphicsLayer { alpha = fade }, contentScale = ContentScale.Crop)
         else Icon(Icons.Rounded.PlayArrow, null, tint = Pal.Muted)
     }
 }
@@ -284,6 +287,7 @@ fun VideoThumb(v: VideoItem, modifier: Modifier) {
 @Composable
 fun VideoRow(vm: VideoViewModel, v: VideoItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
     val selected = v.id in vm.selection
     val frac = vm.resume[v.id]?.let {
         if (v.durationMs > 0) (it.toFloat() / v.durationMs).coerceIn(0f, 1f) else 0f
@@ -337,6 +341,7 @@ fun VideoRow(vm: VideoViewModel, v: VideoItem, modifier: Modifier = Modifier, on
                     text = { Text("Move to private folder") },
                     onClick = { vm.moveToVault(listOf(v.id)); menu = false; Toasts.show("Moved to private folder") }
                 )
+                DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; shareMedia(ctx, v.uri, "video/*") })
                 DropdownMenuItem(text = { Text("Details") }, onClick = { vm.infoFor = v; menu = false })
             }
         }

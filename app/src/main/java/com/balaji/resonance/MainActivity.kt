@@ -83,6 +83,8 @@ class MainActivity : ComponentActivity() {
         applyAccent(Store.accentIdx)
         applyTheme(Store.themeIdx)
         Look.load()
+        MusicUi.load()
+        Store.masterVolume = 1f
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AColor.TRANSPARENT)
@@ -105,6 +107,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         avm.visible = false
+        avm.saveSession()
         handler.removeCallbacks(refresh)
         try { contentResolver.unregisterContentObserver(observer) } catch (_: Exception) {}
     }

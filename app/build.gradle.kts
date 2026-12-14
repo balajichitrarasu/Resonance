@@ -12,8 +12,8 @@ android {
         applicationId = "com.balaji.resonance"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "3.0"
+        versionCode = 6
+        versionName = "3.2"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildFeatures { compose = true }

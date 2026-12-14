@@ -6,6 +6,17 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
@@ -125,7 +136,11 @@ fun App(vm: PlayerViewModel) {
     Box(Modifier.fillMaxSize().background(Pal.Bg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Library(vm, Modifier.weight(1f))
-            MiniPlayer(vm) { showNow = true }
+            AnimatedVisibility(
+                visible = vm.current != null,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut()
+            ) { MiniPlayer(vm) { showNow = true } }
         }
         AnimatedVisibility(
             visible = showNow,
@@ -176,13 +191,14 @@ fun Art(
         bmp = track?.let { ArtLoader.load(ctx, it, px) }
         onBitmap?.invoke(bmp)
     }
+    val fade by animateFloatAsState(if (bmp != null) 1f else 0f, tween(280), label = "artfade")
     Box(
         modifier.clip(RoundedCornerShape(corner))
             .background(Brush.linearGradient(listOf(Pal.Surface2, Pal.Surface))),
         contentAlignment = Alignment.Center
     ) {
         val b = bmp
-        if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize().graphicsLayer { alpha = fade }, contentScale = ContentScale.Crop)
         else Icon(Icons.Rounded.MusicNote, null, tint = Pal.Muted)
     }
 }
@@ -401,6 +417,8 @@ fun TrackCollection(vm: PlayerViewModel, list: List<Track>, label: String) {
 fun TrackRow(vm: PlayerViewModel, t: Track, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val active = vm.currentId == t.id
     val selected = t.id in vm.selection
+    val haptic = LocalHapticFeedback.current
+    val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     val fav = vm.isFavorite(t.id)
     val d = vm.detail
@@ -411,7 +429,7 @@ fun TrackRow(vm: PlayerViewModel, t: Track, modifier: Modifier = Modifier, onCli
             .background(if (selected) Pal.Accent.copy(alpha = 0.14f) else Color.Transparent)
             .combinedClickable(
                 onClick = { if (vm.selecting) vm.toggleSelect(t.id) else onClick() },
-                onLongClick = { vm.toggleSelect(t.id) }
+                onLongClick = { haptic.tap(); vm.toggleSelect(t.id) }
             )
             .padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -466,6 +484,7 @@ fun TrackRow(vm: PlayerViewModel, t: Track, modifier: Modifier = Modifier, onCli
                     DropdownMenuItem(text = { Text("Move down in playlist") }, onClick = { vm.movePlaylistItem(d.title, t.id, 1); menu = false })
                     DropdownMenuItem(text = { Text("Remove from this playlist") }, onClick = { vm.removeFromPlaylist(d.title, t.id); menu = false })
                 }
+                DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; shareMedia(ctx, t.uri, "audio/*") })
                 DropdownMenuItem(text = { Text("Song info") }, onClick = { vm.infoFor = t; menu = false })
             }
         }
@@ -477,12 +496,13 @@ fun TrackRow(vm: PlayerViewModel, t: Track, modifier: Modifier = Modifier, onCli
 fun TrackTile(vm: PlayerViewModel, t: Track, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val active = vm.currentId == t.id
     val selected = t.id in vm.selection
+    val haptic = LocalHapticFeedback.current
     val compact = Look.layout == 2
     Column(
         modifier.tileBg(selected)
             .combinedClickable(
                 onClick = { if (vm.selecting) vm.toggleSelect(t.id) else onClick() },
-                onLongClick = { vm.toggleSelect(t.id) }
+                onLongClick = { haptic.tap(); vm.toggleSelect(t.id) }
             )
             .padding(if (compact) 6.dp else 8.dp)
     ) {
@@ -715,6 +735,14 @@ fun MiniPlayer(vm: PlayerViewModel, onOpen: () -> Unit) {
         Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(Pal.Surface2)
+            .pointerInput(Unit) {
+                var dx = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dx = 0f },
+                    onHorizontalDrag = { c, d -> c.consume(); dx += d },
+                    onDragEnd = { if (dx < -120f) vm.next() else if (dx > 120f) vm.prev() }
+                )
+            }
             .clickable(onClick = onOpen)
     ) {
         Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -724,10 +752,9 @@ fun MiniPlayer(vm: PlayerViewModel, onOpen: () -> Unit) {
                 Text(t.title, color = Pal.Text, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(t.artist, color = Pal.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { vm.toggle() }) {
-                Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Pal.Text)
-            }
-            IconButton(onClick = { vm.next() }) { Icon(Icons.Rounded.SkipNext, null, tint = Pal.Text) }
+            PlayButton(vm.isPlaying, 40.dp) { vm.toggle() }
+            Spacer(Modifier.width(4.dp))
+            CtrlButton(Icons.Rounded.SkipNext, { vm.next() }, size = 40.dp)
         }
         LinearProgressIndicator(
             progress = { vm.progress },
@@ -778,6 +805,177 @@ fun tintFrom(b: Bitmap): Color = try {
     Pal.Surface2
 }
 
+// ---------------------------------------------------------------- music UI building blocks
+@Composable
+fun CtrlButton(
+    icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier,
+    size: Dp = 52.dp, active: Boolean = false, tint: Color = Pal.Text
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (pressed) 0.86f else 1f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "ctrl")
+    val cb by rememberUpdatedState(onClick)
+    val look: Modifier = when (MusicUi.ctrl) {
+        1 -> Modifier.background(if (active) Pal.Accent.copy(alpha = 0.22f) else Color(0x1FFFFFFF), CircleShape)
+        2 -> Modifier.border(1.5.dp, if (active) Pal.Accent else Color(0x44FFFFFF), CircleShape)
+        else -> Modifier
+    }
+    Box(
+        modifier.size(size)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(look)
+            .clip(CircleShape)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { cb() })
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, null, tint = if (active) Pal.Accent else tint, modifier = Modifier.size(size * 0.46f))
+    }
+}
+
+@Composable
+fun PlayButton(playing: Boolean, size: Dp = 78.dp, onClick: () -> Unit) {
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "play")
+    val cb by rememberUpdatedState(onClick)
+    val style = MusicUi.play
+    val shape = if (style == 2) RoundedCornerShape(size * 0.3f) else CircleShape
+    val brush = Brush.linearGradient(listOf(Pal.Accent, Pal.Accent2))
+    val deco: Modifier = when (style) {
+        0 -> Modifier.shadow(18.dp, shape, ambientColor = Pal.Accent, spotColor = Pal.Accent).background(brush, shape)
+        1 -> Modifier.background(Color(0x22FFFFFF), shape).border(2.dp, brush, shape)
+        2 -> Modifier.shadow(14.dp, shape, ambientColor = Pal.Accent, spotColor = Pal.Accent).background(brush, shape)
+        3 -> Modifier.background(Pal.Accent, shape)
+        else -> Modifier.border(2.dp, Pal.Accent, shape)
+    }
+    val iconTint = if (style == 1 || style == 4) Pal.Accent else Color.Black
+    Box(
+        Modifier.size(size)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(deco)
+            .clip(shape)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { cb() })
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Crossfade(playing, label = "pp") { p ->
+            Icon(
+                if (p) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null,
+                tint = iconTint, modifier = Modifier.size(size * 0.54f)
+            )
+        }
+    }
+}
+
+@Composable
+fun PillButton(icon: ImageVector, label: String?, active: Boolean = false, onClick: () -> Unit) {
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "pill")
+    val cb by rememberUpdatedState(onClick)
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(if (active) Pal.Accent.copy(alpha = 0.2f) else Color(0x1AFFFFFF))
+            .border(1.dp, if (active) Pal.Accent.copy(alpha = 0.6f) else Color(0x22FFFFFF), shape)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { cb() })
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = if (active) Pal.Accent else Pal.Text, modifier = Modifier.size(20.dp))
+        if (label != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = if (active) Pal.Accent else Pal.Text, fontSize = 13.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun SeekBar(
+    value: Float, playing: Boolean, modifier: Modifier = Modifier,
+    onChange: (Float) -> Unit, onDone: () -> Unit
+) {
+    val onC by rememberUpdatedState(onChange)
+    val onD by rememberUpdatedState(onDone)
+    val phaseState: State<Float>? = if (MusicUi.seek == 2 && playing) {
+        val t = rememberInfiniteTransition(label = "wave")
+        t.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "ph")
+    } else null
+    Canvas(
+        modifier.fillMaxWidth().height(40.dp)
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { o -> onC((o.x / size.width).coerceIn(0f, 1f)); onD() })
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { o -> onC((o.x / size.width).coerceIn(0f, 1f)) },
+                    onHorizontalDrag = { c, _ -> c.consume(); onC((c.position.x / size.width).coerceIn(0f, 1f)) },
+                    onDragEnd = { onD() },
+                    onDragCancel = { onD() }
+                )
+            }
+    ) {
+        val w = size.width
+        val h = size.height
+        val mid = h / 2f
+        val p = value.coerceIn(0f, 1f)
+        val px = w * p
+        val dim = Color(0x33FFFFFF)
+        val grad = Brush.horizontalGradient(listOf(Pal.Accent, Pal.Accent2), startX = 0f, endX = max(px, 1f))
+        when (MusicUi.seek) {
+            0 -> {
+                val th = 6.dp.toPx()
+                drawRoundRect(dim, Offset(0f, mid - th / 2f), Size(w, th), CornerRadius(th / 2f))
+                drawRoundRect(grad, Offset(0f, mid - th / 2f), Size(px, th), CornerRadius(th / 2f))
+                drawCircle(Pal.Accent.copy(alpha = 0.3f), 13.dp.toPx(), Offset(px, mid))
+                drawCircle(Color.White, 7.dp.toPx(), Offset(px, mid))
+            }
+            1 -> {
+                val th = 2.dp.toPx()
+                drawRoundRect(dim, Offset(0f, mid - th / 2f), Size(w, th), CornerRadius(th / 2f))
+                drawRoundRect(Pal.Text, Offset(0f, mid - th / 2f), Size(px, th), CornerRadius(th / 2f))
+                drawCircle(Pal.Accent, 6.dp.toPx(), Offset(px, mid))
+            }
+            2 -> {
+                val ph = phaseState?.value ?: 0f
+                val amp = if (playing) 5.dp.toPx() else 1.5.dp.toPx()
+                val wl = 26.dp.toPx()
+                val path = Path()
+                path.moveTo(0f, mid + sin(ph) * amp)
+                var x = 0f
+                while (x < px) {
+                    x += 3f
+                    path.lineTo(x, mid + sin(x / wl * 2f * PI.toFloat() + ph) * amp)
+                }
+                drawPath(path, grad, style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawLine(dim, Offset(px, mid), Offset(w, mid), 3.dp.toPx(), cap = StrokeCap.Round)
+                drawRoundRect(Color.White, Offset(px - 2.dp.toPx(), mid - 12.dp.toPx()), Size(4.dp.toPx(), 24.dp.toPx()), CornerRadius(2.dp.toPx()))
+            }
+            3 -> {
+                val n = 46
+                val step = w / n
+                for (i in 0 until n) {
+                    val ht = (0.3f + 0.7f * abs(sin(i * 1.7f) * cos(i * 0.55f + 1f))) * h * 0.92f
+                    val x = (i + 0.5f) * step
+                    drawLine(
+                        if (x <= px) Pal.Accent else dim,
+                        Offset(x, mid - ht / 2f), Offset(x, mid + ht / 2f), step * 0.55f, cap = StrokeCap.Round
+                    )
+                }
+            }
+            else -> {
+                val th = 14.dp.toPx()
+                drawRoundRect(dim, Offset(0f, mid - th / 2f), Size(w, th), CornerRadius(th / 2f))
+                drawRoundRect(grad, Offset(0f, mid - th / 2f), Size(max(px, th), th), CornerRadius(th / 2f))
+                drawCircle(Color.White.copy(alpha = 0.9f), 3.dp.toPx(), Offset(max(px, th) - th / 2f, mid))
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- now playing
 @Composable
 fun NowPlaying(vm: PlayerViewModel, onClose: () -> Unit) {
@@ -789,16 +987,42 @@ fun NowPlaying(vm: PlayerViewModel, onClose: () -> Unit) {
     var tint by remember(t?.id) { mutableStateOf(Pal.Surface2) }
     val tintAnim by animateColorAsState(tint, tween(700), label = "tint")
     val artScale by animateFloatAsState(
-        if (vm.isPlaying) 1f else 0.88f, spring(dampingRatio = 0.65f, stiffness = 180f), label = "art"
+        if (vm.isPlaying) 1f else 0.9f, spring(dampingRatio = 0.65f, stiffness = 180f), label = "art"
     )
+    var angle by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(vm.isPlaying, MusicUi.art) {
+        if (MusicUi.art == 1 && vm.isPlaying) {
+            var last = 0L
+            while (true) {
+                val ns = withFrameNanos { it }
+                if (last != 0L) angle = (angle + (ns - last) / 1_000_000_000f * 22f) % 360f
+                last = ns
+            }
+        }
+    }
     val haptic = LocalHapticFeedback.current
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = Pal.Accent, activeTrackColor = Pal.Accent, inactiveTrackColor = Color(0x33FFFFFF)
-    )
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(vm.sleepEndAt) {
+        while (vm.sleepEndAt > 0L) {
+            nowMs = System.currentTimeMillis()
+            delay(15_000)
+        }
+    }
+    val sleepLabel = when {
+        vm.sleepAfterTrack -> "End of track"
+        vm.sleepEndAt > 0L -> "${((vm.sleepEndAt - nowMs) / 60_000L + 1).coerceAtLeast(1)} min"
+        else -> "Sleep"
+    }
+    val bgBrush = when (MusicUi.bg) {
+        1 -> Brush.verticalGradient(listOf(Pal.Bg, Pal.Bg))
+        2 -> Brush.verticalGradient(listOf(Pal.Accent.copy(alpha = 0.30f), Pal.Bg, Pal.Accent2.copy(alpha = 0.2f)))
+        else -> Brush.verticalGradient(listOf(tintAnim, Pal.Bg, Pal.Bg))
+    }
+    val corner = when (MusicUi.art) { 1 -> 999.dp; 2 -> 6.dp; 3 -> 44.dp; else -> 28.dp }
 
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(tintAnim, Pal.Bg, Pal.Bg)))
+            .background(bgBrush)
             .pointerInput(Unit) { detectTapGestures { } }
     ) {
         Column(
@@ -807,122 +1031,111 @@ fun NowPlaying(vm: PlayerViewModel, onClose: () -> Unit) {
                 .padding(horizontal = 24.dp, vertical = 8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Pal.Text, modifier = Modifier.size(32.dp))
-                }
+                CtrlButton(Icons.Rounded.KeyboardArrowDown, onClose, size = 44.dp)
                 Text("NOW PLAYING", color = Pal.Muted, fontSize = 12.sp, letterSpacing = 2.sp,
                     modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                IconButton(onClick = { onClose(); Nav.go(Screen.VISUALIZER) }) {
-                    Icon(Icons.Rounded.GraphicEq, null, tint = Pal.Text)
+                CtrlButton(Icons.Rounded.GraphicEq, { onClose(); Nav.go(Screen.VISUALIZER) }, size = 44.dp)
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxWidth(if (MusicUi.art == 3) 0.92f else 0.84f).aspectRatio(1f)
+                        .graphicsLayer {
+                            scaleX = artScale; scaleY = artScale
+                            rotationZ = if (MusicUi.art == 1) angle else 0f
+                        }
+                        .shadow(28.dp, RoundedCornerShape(corner), clip = false, ambientColor = tintAnim, spotColor = tintAnim)
+                        .pointerInput(Unit) {
+                            var ax = 0f
+                            var ay = 0f
+                            detectDragGestures(
+                                onDragStart = { ax = 0f; ay = 0f },
+                                onDrag = { c, d -> c.consume(); ax += d.x; ay += d.y },
+                                onDragEnd = {
+                                    if (abs(ax) > abs(ay)) {
+                                        if (ax < -140f) vm.next() else if (ax > 140f) vm.prev()
+                                    } else if (ay > 200f) onClose()
+                                }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Art(t, 800, Modifier.fillMaxSize(), corner, onBitmap = { b -> if (b != null) tint = tintFrom(b) })
+                    if (MusicUi.art == 1) Box(Modifier.size(26.dp).clip(CircleShape).background(Pal.Bg))
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Art(
-                    t, 800,
-                    Modifier.fillMaxWidth(0.86f).aspectRatio(1f)
-                        .graphicsLayer { scaleX = artScale; scaleY = artScale }
-                        .shadow(28.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = tintAnim, spotColor = tintAnim),
-                    28.dp,
-                    onBitmap = { b -> if (b != null) tint = tintFrom(b) }
-                )
-            }
             Spacer(Modifier.height(22.dp))
-            Text(t?.title ?: "", color = Pal.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-            Text(t?.artist ?: "", color = Pal.Accent, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (vm.tech.isNotEmpty()) {
+            AnimatedContent(
+                targetState = t,
+                transitionSpec = {
+                    (slideInVertically { it / 3 } + fadeIn(tween(260))) togetherWith
+                        (slideOutVertically { -it / 3 } + fadeOut(tween(160)))
+                },
+                label = "title"
+            ) { tr ->
+                Column {
+                    Text(tr?.title ?: "", color = Pal.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    Text(tr?.artist ?: "", color = Pal.Accent, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (MusicUi.tech && vm.tech.isNotEmpty()) {
                 Text(
                     vm.tech, color = Pal.Text, fontSize = 11.sp, maxLines = 1,
                     modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50))
                         .background(Color(0x22FFFFFF)).padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             val d = drag
-            Slider(
+            SeekBar(
                 value = d ?: vm.progress,
-                onValueChange = { drag = it },
-                onValueChangeFinished = { drag?.let { vm.seekToFraction(it) }; drag = null },
-                colors = sliderColors
+                playing = vm.isPlaying,
+                onChange = { drag = it },
+                onDone = { drag?.let { vm.seekToFraction(it) }; drag = null }
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(fmtTime(if (d != null) (d * vm.durationMs).toLong() else vm.positionMs), color = Pal.Muted, fontSize = 12.sp)
                 Text(fmtTime(vm.durationMs), color = Pal.Muted, fontSize = 12.sp)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(14.dp))
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.toggleShuffle() }) {
-                    Icon(Icons.Rounded.Shuffle, null, tint = if (vm.shuffle) Pal.Accent else Pal.Muted)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                CtrlButton(Icons.Rounded.Shuffle, { vm.toggleShuffle() }, size = 48.dp, active = vm.shuffle, tint = Pal.Muted)
+                CtrlButton(Icons.Rounded.SkipPrevious, { vm.prev() }, size = 58.dp)
+                PlayButton(vm.isPlaying, 78.dp) {
+                    haptic.tap()
+                    vm.toggle()
                 }
-                IconButton(onClick = { vm.prev() }, modifier = Modifier.size(56.dp)) {
-                    Icon(Icons.Rounded.SkipPrevious, null, tint = Pal.Text, modifier = Modifier.size(36.dp))
-                }
-                Box(
-                    Modifier.size(74.dp).shadow(16.dp, CircleShape, ambientColor = Pal.Accent, spotColor = Pal.Accent)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(Pal.Accent, Pal.Accent2)))
-                        .clickable { haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.toggle() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(if (vm.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null,
-                        tint = Color.Black, modifier = Modifier.size(42.dp))
-                }
-                IconButton(onClick = { vm.next() }, modifier = Modifier.size(56.dp)) {
-                    Icon(Icons.Rounded.SkipNext, null, tint = Pal.Text, modifier = Modifier.size(36.dp))
-                }
-                IconButton(onClick = { vm.cycleRepeat() }) {
-                    Icon(
-                        if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        null, tint = if (vm.repeatMode == Player.REPEAT_MODE_OFF) Pal.Muted else Pal.Accent
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.VolumeDown, null, tint = Pal.Muted, modifier = Modifier.size(20.dp))
-                Slider(
-                    value = vm.masterVolume,
-                    onValueChange = { vm.changeMasterVolume(it) },
-                    valueRange = 0f..1f,
-                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                    colors = sliderColors
+                CtrlButton(Icons.Rounded.SkipNext, { vm.next() }, size = 58.dp)
+                CtrlButton(
+                    if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    { vm.cycleRepeat() }, size = 48.dp,
+                    active = vm.repeatMode != Player.REPEAT_MODE_OFF, tint = Pal.Muted
                 )
-                Icon(Icons.Rounded.VolumeUp, null, tint = Pal.Muted, modifier = Modifier.size(20.dp))
             }
-            Text("Sound level (fine control, on top of your phone volume)", color = Pal.Muted, fontSize = 11.sp,
-                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(22.dp))
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 Box {
-                    TextButton(onClick = { speedMenu = true }, colors = ButtonDefaults.textButtonColors(contentColor = Pal.Text)) {
-                        Icon(Icons.Rounded.Speed, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(vm.speed.toString().removeSuffix(".0") + "x")
-                    }
+                    PillButton(Icons.Rounded.Speed, vm.speed.toString().removeSuffix(".0") + "x", vm.speed != 1f) { speedMenu = true }
                     DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
                         listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
                             DropdownMenuItem(
                                 text = { Text(s.toString().removeSuffix(".0") + "x") },
-                                onClick = { vm.changePlaybackSpeed(s); speedMenu = false }
+                                onClick = { vm.setSpeed(s); speedMenu = false }
                             )
                         }
                     }
                 }
                 Box {
-                    TextButton(
-                        onClick = { sleepMenu = true },
-                        colors = ButtonDefaults.textButtonColors(contentColor = if (vm.sleepEndAt > 0) Pal.Accent else Pal.Text)
-                    ) {
-                        Icon(Icons.Rounded.Timer, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (vm.sleepEndAt > 0) "Sleep on" else "Sleep")
-                    }
+                    PillButton(Icons.Rounded.Timer, sleepLabel, vm.sleepActive) { sleepMenu = true }
                     DropdownMenu(expanded = sleepMenu, onDismissRequest = { sleepMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("End of this track") },
+                            onClick = { vm.setSleepEndOfTrack(); sleepMenu = false }
+                        )
                         listOf(0, 15, 30, 45, 60, 90).forEach { m ->
                             DropdownMenuItem(
                                 text = { Text(if (m == 0) "Off" else "$m min") },
@@ -931,14 +1144,13 @@ fun NowPlaying(vm: PlayerViewModel, onClose: () -> Unit) {
                         }
                     }
                 }
-                IconButton(onClick = { showQueue = true }) { Icon(Icons.Rounded.QueueMusic, null, tint = Pal.Text) }
-                IconButton(onClick = { t?.let { vm.toggleFavorite(it.id) } }) {
-                    val fav = t != null && vm.isFavorite(t.id)
-                    Icon(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null,
-                        tint = if (fav) Pal.Accent else Pal.Text)
+                PillButton(Icons.Rounded.QueueMusic, null) { showQueue = true }
+                val fav = t != null && vm.isFavorite(t.id)
+                PillButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, fav) {
+                    t?.let { vm.toggleFavorite(it.id) }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
         }
         AnimatedVisibility(
             visible = showQueue,
@@ -985,5 +1197,21 @@ fun QueuePanel(vm: PlayerViewModel, onClose: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+fun androidx.compose.ui.hapticfeedback.HapticFeedback.tap() {
+    if (Store.haptics) performHapticFeedback(HapticFeedbackType.LongPress)
+}
+
+fun shareMedia(ctx: Context, uri: Uri, mime: String) {
+    try {
+        val i = Intent(Intent.ACTION_SEND).setType(mime)
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        ctx.startActivity(Intent.createChooser(i, "Share"))
+    } catch (e: Exception) {
+        Toasts.show("Couldn't share this file", true)
     }
 }

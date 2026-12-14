@@ -78,7 +78,7 @@ fun SplashOverlay(onFinished: () -> Unit) {
                 }
             )
             Text(
-                "by Balaji Chitrarasu", color = Pal.Muted, fontSize = 12.sp, letterSpacing = 2.sp,
+                "Developed by Lawlite \uD83E\uDD0D", color = Pal.Muted, fontSize = 12.sp, letterSpacing = 2.sp,
                 modifier = Modifier.graphicsLayer { alpha = ((p.value - 0.7f) * 3f).coerceIn(0f, 1f) }
             )
         }

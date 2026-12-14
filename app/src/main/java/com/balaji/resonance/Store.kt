@@ -64,6 +64,38 @@ object Store {
         get() = sp.getBoolean("amoled", false)
         set(v) { sp.edit().putBoolean("amoled", v).apply() }
 
+    var mpPlay: Int
+        get() = sp.getInt("mp_play", 0)
+        set(v) { sp.edit().putInt("mp_play", v).apply() }
+    var mpCtrl: Int
+        get() = sp.getInt("mp_ctrl", 1)
+        set(v) { sp.edit().putInt("mp_ctrl", v).apply() }
+    var mpSeek: Int
+        get() = sp.getInt("mp_seek", 0)
+        set(v) { sp.edit().putInt("mp_seek", v).apply() }
+    var mpArt: Int
+        get() = sp.getInt("mp_art", 0)
+        set(v) { sp.edit().putInt("mp_art", v).apply() }
+    var mpBg: Int
+        get() = sp.getInt("mp_bg", 0)
+        set(v) { sp.edit().putInt("mp_bg", v).apply() }
+    var mpTech: Boolean
+        get() = sp.getBoolean("mp_tech", true)
+        set(v) { sp.edit().putBoolean("mp_tech", v).apply() }
+
+    var restoreQueue: Boolean
+        get() = sp.getBoolean("restore_q", true)
+        set(v) { sp.edit().putBoolean("restore_q", v).apply() }
+    var haptics: Boolean
+        get() = sp.getBoolean("haptics", true)
+        set(v) { sp.edit().putBoolean("haptics", v).apply() }
+    var sessId: Long
+        get() = sp.getLong("sess_id", 0L)
+        set(v) { sp.edit().putLong("sess_id", v).apply() }
+    var sessPos: Long
+        get() = sp.getLong("sess_pos", 0L)
+        set(v) { sp.edit().putLong("sess_pos", v).apply() }
+
     var themeIdx: Int
         get() = sp.getInt("theme", 0)
         set(v) { sp.edit().putInt("theme", v).apply() }

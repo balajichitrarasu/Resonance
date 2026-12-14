@@ -110,7 +110,7 @@ object VideoQueue {
     var items: List<VideoItem> = emptyList()
 }
 
-private enum class Dlg { NONE, AUDIO, SUBS, SPEED, SUBSIZE, ASPECT }
+private enum class Dlg { NONE, AUDIO, SUBS, SPEED, SUBSIZE, ASPECT, SLEEP, INFO }
 
 private class TrackOpt(val label: String, val group: Tracks.Group, val index: Int, val selected: Boolean)
 
@@ -497,6 +497,7 @@ class VideoPlayerActivity : ComponentActivity() {
         var flash by remember { mutableStateOf<String?>(null) }
         var tick by remember { mutableIntStateOf(0) }
         var vdrag by remember { mutableStateOf<Float?>(null) }
+        var sleepAt by remember { mutableLongStateOf(0L) }
         var bright by remember { mutableFloatStateOf(currentBrightness()) }
         var vol by remember {
             mutableFloatStateOf(audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol)
@@ -532,9 +533,18 @@ class VideoPlayerActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(controls, playing, dialog, menu, tick) {
-            if (controls && playing && dialog == Dlg.NONE && !menu) {
+            if (hideMs > 0L && controls && playing && dialog == Dlg.NONE && !menu) {
                 kotlinx.coroutines.delay(hideMs)
                 controls = false
+            }
+        }
+        LaunchedEffect(sleepAt) {
+            if (sleepAt > 0L) {
+                kotlinx.coroutines.delay((sleepAt - System.currentTimeMillis()).coerceAtLeast(0L))
+                player.pause()
+                sleepAt = 0L
+                hud = "Sleep timer: paused"
+                hudFrac = null
             }
         }
         LaunchedEffect(hud) { if (hud != null) { kotlinx.coroutines.delay(1400); hud = null; hudFrac = null } }
@@ -607,8 +617,14 @@ class VideoPlayerActivity : ComponentActivity() {
                                 onTap = { controls = !controls },
                                 onDoubleTap = { o ->
                                     if (!locked) {
-                                        if (o.x < size.width / 2f) { seekBy(-stepMs); flash = "⏪ ${stepMs / 1000} s" }
-                                        else { seekBy(stepMs); flash = "${stepMs / 1000} s ⏩" }
+                                        val third = size.width / 3f
+                                        if (o.x < third) { seekBy(-stepMs); flash = "⏪ ${stepMs / 1000} s" }
+                                        else if (o.x > 2f * third) { seekBy(stepMs); flash = "${stepMs / 1000} s ⏩" }
+                                        else {
+                                            val was = player.isPlaying
+                                            if (was) player.pause() else player.play()
+                                            flash = if (was) "⏸" else "▶"
+                                        }
                                     }
                                 }
                             )
@@ -701,6 +717,14 @@ class VideoPlayerActivity : ComponentActivity() {
                                     DropdownMenuItem(
                                         text = { Text("Repeat: ${listOf("Off", "One", "All")[repeat]}") },
                                         onClick = { menu = false; repeat = (repeat + 1) % 3; player.repeatMode = repeat }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (sleepAt > 0L) "Sleep timer (on)" else "Sleep timer") },
+                                        onClick = { menu = false; dialog = Dlg.SLEEP }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Video info") },
+                                        onClick = { menu = false; dialog = Dlg.INFO }
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Rotate screen") },
@@ -874,6 +898,35 @@ class VideoPlayerActivity : ComponentActivity() {
                     { i -> aspect = i; Store.aspectMode = i; dialog = Dlg.NONE },
                     { dialog = Dlg.NONE }
                 )
+            }
+            Dlg.SLEEP -> {
+                val mins = listOf(0, 15, 30, 45, 60, 90)
+                PickerDialog(
+                    "Sleep timer", mins.map { if (it == 0) "Off" else "$it min" }, if (sleepAt == 0L) 0 else -1,
+                    { i ->
+                        sleepAt = if (i == 0) 0L else System.currentTimeMillis() + mins[i] * 60_000L
+                        dialog = Dlg.NONE
+                    },
+                    { dialog = Dlg.NONE }
+                )
+            }
+            Dlg.INFO -> {
+                val vf = player.videoFormat
+                val af = player.audioFormat
+                InfoDialog(
+                    title,
+                    listOf(
+                        "Resolution" to (if (vf != null && vf.width > 0) "${vf.width}×${vf.height}" else if (vw > 0) "${vw}×${vh}" else ""),
+                        "Frame rate" to (if (vf != null && vf.frameRate > 0f) "%.2f fps".format(vf.frameRate) else ""),
+                        "Video codec" to (vf?.sampleMimeType?.let { codecName(it) } ?: ""),
+                        "Video bitrate" to (if (vf != null && vf.bitrate > 0) "${vf.bitrate / 1000} kbps" else ""),
+                        "Audio" to (if (af != null) listOfNotNull(
+                            af.sampleMimeType?.let { codecName(it) },
+                            if (af.channelCount > 0) "${af.channelCount} ch" else null,
+                            if (af.sampleRate > 0) "${af.sampleRate} Hz" else null
+                        ).joinToString(" • ") else "")
+                    )
+                ) { dialog = Dlg.NONE }
             }
             Dlg.NONE -> {}
         }
