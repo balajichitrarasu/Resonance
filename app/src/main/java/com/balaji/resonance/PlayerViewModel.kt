@@ -261,7 +261,7 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
     val progress: Float
         get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 
-    fun setMasterVolume(v: Float) {
+    fun changeMasterVolume(v: Float) {
         masterVolume = v
         Store.masterVolume = v
         AudioFx.refreshVolume()
@@ -539,7 +539,7 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setSpeed(s: Float) { controller?.setPlaybackSpeed(s) }
+    fun changePlaybackSpeed(s: Float) { controller?.setPlaybackSpeed(s) }
 
     fun setSkipSilence(v: Boolean) {
         Store.skipSilence = v
