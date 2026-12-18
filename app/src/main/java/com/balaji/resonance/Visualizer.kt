@@ -225,7 +225,7 @@ private fun vizColors(i: Int): List<Color> = when (i) {
     3 -> listOf(Color(0xFF00C6FF), Color(0xFF0072FF))
     4 -> listOf(Color(0xFF38EF7D), Color(0xFF11998E))
     5 -> listOf(Color(0xFFFFFFFF), Color(0xFF9AA4B2))
-    else -> listOf(Pal.Accent, Pal.Accent2)
+    else -> Pal.Grad
 }
 
 // ------------------------------------------------------------------ renderers

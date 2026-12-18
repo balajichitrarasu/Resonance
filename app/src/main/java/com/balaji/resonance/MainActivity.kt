@@ -23,6 +23,11 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -35,6 +40,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -80,10 +87,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(applicationContext)
-        applyAccent(Store.accentIdx)
-        applyTheme(Store.themeIdx)
+        applyStoredTheme()
         Look.load()
         MusicUi.load()
+        Controls.load()
         Store.masterVolume = 1f
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AColor.TRANSPARENT),
@@ -169,7 +176,17 @@ fun Root(avm: PlayerViewModel, vvm: VideoViewModel) {
     }
 
     BackHandler(Nav.stack.size > 1) { Nav.back() }
-    var splash by remember { mutableStateOf(!Boot.splashDone) }
+    BackHandler(NowUi.open) { NowUi.open = false }
+    var splash by remember { mutableStateOf(!Boot.splashDone && Store.animations) }
+    val fade = remember { Animatable(0f) }
+    var seen by remember { mutableIntStateOf(ThemeSwap.stamp) }
+    LaunchedEffect(ThemeSwap.stamp) {
+        if (ThemeSwap.stamp != seen) {
+            seen = ThemeSwap.stamp
+            fade.snapTo(0.9f)
+            fade.animateTo(0f, tween(if (Store.animations) 450 else 0))
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Pal.Bg)) {
         if (!granted) {
@@ -196,33 +213,51 @@ fun Root(avm: PlayerViewModel, vvm: VideoViewModel) {
                 }) { Text("Open app settings", color = Pal.Muted) }
             }
         } else {
-            AnimatedContent(
-                targetState = Nav.current,
-                transitionSpec = {
-                    (fadeIn(tween(260)) + scaleIn(initialScale = 0.97f, animationSpec = tween(260))) togetherWith
-                        fadeOut(tween(160))
-                },
-                label = "nav"
-            ) { screen ->
-                when (screen) {
-                    Screen.CHOOSER -> ChooserScreen(avm, vvm)
-                    Screen.AUDIO -> App(avm)
-                    Screen.VIDEO -> VideoApp(vvm)
-                    Screen.SETTINGS -> SettingsScreen(avm, vvm)
-                    Screen.EQ -> EqScreen()
-                    Screen.VISUALIZER -> VisualizerScreen(avm)
-                    Screen.VAULT -> VaultScreen(avm, vvm)
-                    Screen.AUDIO_FOLDERS -> FolderScreen(
-                        "Music folders", avm.folderStats, avm.excluded,
-                        { p, v -> avm.setFolderVisible(p, v) }, { v -> avm.setAllFolders(v) }
-                    )
-                    Screen.VIDEO_FOLDERS -> FolderScreen(
-                        "Video folders", vvm.folderStats, vvm.excluded,
-                        { p, v -> vvm.setFolderVisible(p, v) }, { v -> vvm.setAllFolders(v) }
-                    )
+            Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    AnimatedContent(
+                        targetState = Nav.current,
+                        transitionSpec = {
+                            val d = if (Store.animations) 260 else 0
+                            (fadeIn(tween(d)) + scaleIn(initialScale = 0.97f, animationSpec = tween(d))) togetherWith
+                                fadeOut(tween(d / 2))
+                        },
+                        label = "nav"
+                    ) { screen ->
+                        when (screen) {
+                            Screen.CHOOSER -> ChooserScreen(avm, vvm)
+                            Screen.AUDIO -> App(avm)
+                            Screen.VIDEO -> VideoApp(vvm)
+                            Screen.SETTINGS -> SettingsScreen(avm, vvm)
+                            Screen.EQ -> EqScreen()
+                            Screen.VISUALIZER -> VisualizerScreen(avm)
+                            Screen.VAULT -> VaultScreen(avm, vvm)
+                            Screen.SEARCH -> SearchScreen(avm, vvm)
+                            Screen.AUDIO_FOLDERS -> FolderScreen(
+                                "Music folders", avm.folderStats, avm.excluded,
+                                { p, v -> avm.setFolderVisible(p, v) }, { v -> avm.setAllFolders(v) }
+                            )
+                            Screen.VIDEO_FOLDERS -> FolderScreen(
+                                "Video folders", vvm.folderStats, vvm.excluded,
+                                { p, v -> vvm.setFolderVisible(p, v) }, { v -> vvm.setAllFolders(v) }
+                            )
+                        }
+                    }
                 }
+                val miniOk = Nav.current != Screen.VISUALIZER && Nav.current != Screen.VAULT
+                AnimatedVisibility(
+                    visible = miniOk && avm.current != null,
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut()
+                ) { MiniPlayer(avm) { NowUi.open = true } }
             }
+            AnimatedVisibility(
+                visible = NowUi.open,
+                enter = slideInVertically { it },
+                exit = slideOutVertically { it }
+            ) { NowPlaying(avm) { NowUi.open = false } }
         }
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.background(ThemeSwap.prevBg))
         ToastHost()
         AnimatedVisibility(visible = splash, exit = fadeOut(tween(420))) {
             SplashOverlay {

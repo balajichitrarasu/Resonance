@@ -96,6 +96,76 @@ object Store {
         get() = sp.getLong("sess_pos", 0L)
         set(v) { sp.edit().putLong("sess_pos", v).apply() }
 
+    var royalIdx: Int
+        get() = sp.getInt("royal", -1)
+        set(v) { sp.edit().putInt("royal", v).apply() }
+    var vcBits: Int
+        get() = sp.getInt("vc_bits", VC.ALL)
+        set(v) { sp.edit().putInt("vc_bits", v).apply() }
+    var mcBits: Int
+        get() = sp.getInt("mc_bits", MC.ALL)
+        set(v) { sp.edit().putInt("mc_bits", v).apply() }
+    var gestDouble: Boolean
+        get() = sp.getBoolean("g_double", true)
+        set(v) { sp.edit().putBoolean("g_double", v).apply() }
+    var gestBright: Boolean
+        get() = sp.getBoolean("g_bright", true)
+        set(v) { sp.edit().putBoolean("g_bright", v).apply() }
+    var gestVolume: Boolean
+        get() = sp.getBoolean("g_volume", true)
+        set(v) { sp.edit().putBoolean("g_volume", v).apply() }
+    var gestSeek: Boolean
+        get() = sp.getBoolean("g_seek", true)
+        set(v) { sp.edit().putBoolean("g_seek", v).apply() }
+    var gestHold: Boolean
+        get() = sp.getBoolean("g_hold", true)
+        set(v) { sp.edit().putBoolean("g_hold", v).apply() }
+    var resumeMode: Int
+        get() = sp.getInt("resume_mode", 0)
+        set(v) { sp.edit().putInt("resume_mode", v).apply() }
+    var defaultSpeed: Float
+        get() = sp.getFloat("def_speed", 1f)
+        set(v) { sp.edit().putFloat("def_speed", v).apply() }
+    var videoOrientation: Int
+        get() = sp.getInt("vid_orient", 0)
+        set(v) { sp.edit().putInt("vid_orient", v).apply() }
+    var prefAudioLang: String
+        get() = sp.getString("pref_audio", "") ?: ""
+        set(v) { sp.edit().putString("pref_audio", v).apply() }
+    var prefSubLang: String
+        get() = sp.getString("pref_sub", "") ?: ""
+        set(v) { sp.edit().putString("pref_sub", v).apply() }
+    var subsDefault: Boolean
+        get() = sp.getBoolean("subs_default", true)
+        set(v) { sp.edit().putBoolean("subs_default", v).apply() }
+    var subSize: Int
+        get() = sp.getInt("sub_size", 1)
+        set(v) { sp.edit().putInt("sub_size", v).apply() }
+    var subColor: Int
+        get() = sp.getInt("sub_color", 0)
+        set(v) { sp.edit().putInt("sub_color", v).apply() }
+    var subBg: Int
+        get() = sp.getInt("sub_bg", 1)
+        set(v) { sp.edit().putInt("sub_bg", v).apply() }
+    var animations: Boolean
+        get() = sp.getBoolean("animations", true)
+        set(v) { sp.edit().putBoolean("animations", v).apply() }
+
+    fun clearVideoPlayed() {
+        val e = sp.edit()
+        for (k in sp.all.keys) if (k.startsWith("vp_")) e.remove(k)
+        e.apply()
+    }
+
+    /** Resets look & behaviour settings only. Playlists, favourites, history, resume points and the private folder are kept. */
+    fun resetSettings() {
+        val keep = setOf("playlists", "fav", "vfav", "recent", "counts", "custom", "sess_q", "sess_id", "sess_pos") +
+            sp.all.keys.filter { it.startsWith("r_") || it.startsWith("vp_") || it.startsWith("vault") || it.startsWith("ex_") }
+        val e = sp.edit()
+        for (k in sp.all.keys) if (k !in keep) e.remove(k)
+        e.apply()
+    }
+
     var themeIdx: Int
         get() = sp.getInt("theme", 0)
         set(v) { sp.edit().putInt("theme", v).apply() }

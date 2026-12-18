@@ -37,7 +37,7 @@ fun openVideo(ctx: Context, list: List<VideoItem>, index: Int) {
 
 @Composable
 fun VideoApp(vm: VideoViewModel) {
-    val pager = rememberPagerState { 2 }
+    val pager = rememberPagerState { 3 }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     val detail = vm.detail
@@ -56,7 +56,7 @@ fun VideoApp(vm: VideoViewModel) {
                     contentColor = Pal.Accent,
                     divider = {}
                 ) {
-                    listOf("All videos", "Folders").forEachIndexed { i, title ->
+                    listOf("All videos", "Folders", "Favourites").forEachIndexed { i, title ->
                         Tab(
                             selected = pager.currentPage == i,
                             onClick = { scope.launch { pager.animateScrollToPage(i) } },
@@ -70,7 +70,11 @@ fun VideoApp(vm: VideoViewModel) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = Pal.Accent, trackColor = Color.Transparent)
                 }
                 HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { page ->
-                    if (page == 0) VideosTab(vm) else VFolderList(vm)
+                    when (page) {
+                        0 -> VideosTab(vm)
+                        1 -> VFolderList(vm)
+                        else -> VFavorites(vm)
+                    }
                 }
             }
         }
@@ -78,7 +82,7 @@ fun VideoApp(vm: VideoViewModel) {
             InfoDialog(
                 v.title,
                 listOf(
-                    "Format" to v.ext, "Resolution" to v.res, "Duration" to fmtTime(v.durationMs),
+                    "File" to v.path.substringAfterLast('/'), "Format" to v.ext, "Resolution" to v.res, "Duration" to fmtTime(v.durationMs),
                     "Size" to fmtSize(v.size), "Path" to v.path
                 )
             ) { vm.infoFor = null }
@@ -326,12 +330,16 @@ fun VideoRow(vm: VideoViewModel, v: VideoItem, modifier: Modifier = Modifier, on
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(v.title, color = Pal.Text, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOf(v.ext, v.res, fmtSize(v.size)).filter { it.isNotBlank() }.joinToString(" • "),
+            Text(listOf(if (vm.isFavorite(v.id)) "♥" else "", v.ext, v.res, fmtSize(v.size)).filter { it.isNotBlank() }.joinToString(" • "),
                 color = Pal.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, null, tint = Pal.Muted) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (vm.isFavorite(v.id)) "Remove from favourites" else "Add to favourites") },
+                    onClick = { vm.toggleFavorite(v.id); menu = false }
+                )
                 DropdownMenuItem(
                     text = { Text("Play from start") },
                     onClick = { Store.setResume(v.id, 0L); vm.refreshResume(); menu = false; onClick() }
@@ -496,6 +504,22 @@ fun ContinueRow(vm: VideoViewModel, list: List<VideoItem>) {
                         modifier = Modifier.padding(top = 6.dp))
                     Text("${fmtTime(v.durationMs - pos)} left", color = Pal.Muted, fontSize = 11.sp)
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+fun VFavorites(vm: VideoViewModel) {
+    val list = vm.favoriteVideos
+    val ctx = LocalContext.current
+    if (list.isEmpty()) {
+        Empty("No favourite videos yet.\nUse ⋮ on a video → Add to favourites.")
+    } else {
+        LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
+            itemsIndexed(list, key = { _, v -> v.id }) { i, v ->
+                VideoRow(vm, v, Modifier.animateItem()) { openVideo(ctx, list, i) }
             }
         }
     }

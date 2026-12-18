@@ -70,6 +70,22 @@ class VideoViewModel(private val app: Application) : AndroidViewModel(app) {
         if (k == null) null else folders.firstOrNull { it.key == k }
     }
 
+    var favorites by mutableStateOf(Store.getLongs("vfav").toSet())
+        private set
+    val favoriteVideos: List<VideoItem> by derivedStateOf { all.filter { it.id in favorites } }
+
+    fun isFavorite(id: Long) = id in favorites
+
+    fun toggleFavorite(id: Long) {
+        favorites = if (id in favorites) favorites - id else favorites + id
+        Store.putLongs("vfav", favorites)
+    }
+
+    fun clearHistory() {
+        Store.clearVideoPlayed()
+        played = emptyMap()
+    }
+
     fun refreshResume() {
         resume = Store.allResume()
         played = Store.allVideoPlayed()

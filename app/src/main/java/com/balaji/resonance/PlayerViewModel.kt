@@ -184,6 +184,28 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
         Store.savePlaylists(playlists)
     }
 
+    fun clearHistory() {
+        recents = emptyList()
+        counts = emptyMap()
+        Store.putLongs("recent", recents)
+        Store.saveCounts(counts)
+    }
+
+    fun renamePlaylist(old: String, new: String): Boolean {
+        val n = new.trim()
+        if (n.isEmpty()) return false
+        if (playlists.any { it.name.equals(n, true) && it.name != old }) return false
+        playlists = playlists.map { if (it.name == old) it.copy(name = n) else it }
+        Store.savePlaylists(playlists)
+        if (detailKey == "pl:$old") detailKey = "pl:$n"
+        return true
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        val c = controller ?: return
+        if (from in 0 until c.mediaItemCount && to in 0 until c.mediaItemCount) c.moveMediaItem(from, to)
+    }
+
     private fun recordPlay(id: Long) {
         recents = (listOf(id) + recents.filter { it != id }).take(200)
         counts = counts + (id to ((counts[id] ?: 0) + 1))
@@ -539,7 +561,7 @@ class PlayerViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun changePlaybackSpeed(s: Float) { controller?.setPlaybackSpeed(s) }
+    fun changeSpeed(s: Float) { controller?.setPlaybackSpeed(s) }
 
     fun setSkipSilence(v: Boolean) {
         Store.skipSilence = v

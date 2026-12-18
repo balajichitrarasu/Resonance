@@ -1,6 +1,5 @@
 package com.balaji.resonance
 
-import androidx.compose.ui.graphics.drawscope.Stroke
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -123,8 +122,8 @@ fun Modifier.tileBg(selected: Boolean = false): Modifier {
     val clipped = this.clip(shape)
     val styled = when (Look.style) {
         1 -> clipped.background(Pal.Surface2)
-        2 -> clipped.border(1.dp, Color(0x33FFFFFF), shape)
-        else -> clipped.background(Color(0x14FFFFFF))
+        2 -> clipped.border(1.dp, Pal.Border, shape)
+        else -> clipped.background(Pal.Glass)
     }
     return if (selected) styled.border(2.dp, Pal.Accent, shape) else styled
 }
@@ -132,28 +131,17 @@ fun Modifier.tileBg(selected: Boolean = false): Modifier {
 // ---------------------------------------------------------------- root of the music section
 @Composable
 fun App(vm: PlayerViewModel) {
-    var showNow by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     Box(Modifier.fillMaxSize().background(Pal.Bg)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Library(vm, Modifier.weight(1f))
-            AnimatedVisibility(
-                visible = vm.current != null,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut()
-            ) { MiniPlayer(vm) { showNow = true } }
         }
-        AnimatedVisibility(
-            visible = showNow,
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it }
-        ) { NowPlaying(vm) { showNow = false } }
         vm.pickFor?.let { PlaylistPickerDialog(vm, it) }
         vm.infoFor?.let { t ->
             InfoDialog(
                 t.title,
                 listOf(
-                    "Artist" to t.artist, "Album" to t.album, "Format" to t.ext,
+                    "File" to t.path.substringAfterLast('/'), "Artist" to t.artist, "Album" to t.album, "Format" to t.ext,
                     "Duration" to fmtTime(t.durationMs), "Size" to fmtSize(t.size),
                     "Year" to (if (t.year > 0) t.year.toString() else ""), "Path" to t.path
                 )
@@ -177,8 +165,7 @@ fun App(vm: PlayerViewModel) {
             )
         }
     }
-    BackHandler(showNow) { showNow = false }
-    BackHandler(vm.selecting && !showNow) { vm.clearSelection() }
+    BackHandler(vm.selecting) { vm.clearSelection() }
 }
 
 @Composable
@@ -697,6 +684,9 @@ fun PlaylistPickerDialog(vm: PlayerViewModel, tracks: List<Track>) {
 @Composable
 fun DetailScreen(vm: PlayerViewModel, g: Group) {
     val isUserList = g.key.startsWith("pl:")
+    var renaming by remember { mutableStateOf(false) }
+    var confirmDel by remember { mutableStateOf(false) }
+    var newName by remember(g.title) { mutableStateOf(g.title) }
     if (vm.selecting) {
         SelectionBar(vm, g.tracks)
     } else {
@@ -715,9 +705,8 @@ fun DetailScreen(vm: PlayerViewModel, g: Group) {
                 Text(g.subtitle, color = Pal.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (isUserList) {
-                IconButton(onClick = { vm.deletePlaylist(g.title); vm.detailKey = null; Toasts.show("Playlist deleted") }) {
-                    Icon(Icons.Rounded.Delete, null, tint = Pal.Muted)
-                }
+                IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, null, tint = Pal.Muted) }
+                IconButton(onClick = { confirmDel = true }) { Icon(Icons.Rounded.Delete, null, tint = Pal.Muted) }
             }
         }
     }
@@ -725,6 +714,36 @@ fun DetailScreen(vm: PlayerViewModel, g: Group) {
         Empty(if (isUserList) "Empty playlist.\nUse ⋮ on any song → Add to playlist." else "Nothing here yet")
     } else {
         TrackCollection(vm, g.tracks, songsLabel(g.tracks.size))
+    }
+    if (renaming) {
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            containerColor = Pal.Surface2,
+            title = { Text("Rename playlist", color = Pal.Text) },
+            text = { TextField(value = newName, onValueChange = { newName = it }, singleLine = true, colors = fieldColors()) },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (vm.renamePlaylist(g.title, newName)) { renaming = false; Toasts.show("Playlist renamed") }
+                    else Toasts.show("Name is empty or already used", true)
+                }) { Text("Save", color = Pal.Accent) }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel", color = Pal.Muted) } }
+        )
+    }
+    if (confirmDel) {
+        AlertDialog(
+            onDismissRequest = { confirmDel = false },
+            containerColor = Pal.Surface2,
+            title = { Text("Delete playlist \"${g.title}\"?", color = Pal.Text) },
+            text = { Text("Your songs are not deleted, only the playlist.", color = Pal.Muted) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDel = false
+                    vm.deletePlaylist(g.title); vm.detailKey = null; Toasts.show("Playlist deleted")
+                }) { Text("Delete", color = Color(0xFFFF6B6B)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDel = false }) { Text("Cancel", color = Pal.Muted) } }
+        )
     }
 }
 
@@ -816,8 +835,8 @@ fun CtrlButton(
     val scale by animateFloatAsState(if (pressed) 0.86f else 1f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "ctrl")
     val cb by rememberUpdatedState(onClick)
     val look: Modifier = when (MusicUi.ctrl) {
-        1 -> Modifier.background(if (active) Pal.Accent.copy(alpha = 0.22f) else Color(0x1FFFFFFF), CircleShape)
-        2 -> Modifier.border(1.5.dp, if (active) Pal.Accent else Color(0x44FFFFFF), CircleShape)
+        1 -> Modifier.background(if (active) Pal.Accent.copy(alpha = 0.22f) else Pal.Glass, CircleShape)
+        2 -> Modifier.border(1.5.dp, if (active) Pal.Accent else Pal.Border, CircleShape)
         else -> Modifier
     }
     Box(
@@ -841,10 +860,10 @@ fun PlayButton(playing: Boolean, size: Dp = 78.dp, onClick: () -> Unit) {
     val cb by rememberUpdatedState(onClick)
     val style = MusicUi.play
     val shape = if (style == 2) RoundedCornerShape(size * 0.3f) else CircleShape
-    val brush = Brush.linearGradient(listOf(Pal.Accent, Pal.Accent2))
+    val brush = Brush.linearGradient(Pal.Grad)
     val deco: Modifier = when (style) {
         0 -> Modifier.shadow(18.dp, shape, ambientColor = Pal.Accent, spotColor = Pal.Accent).background(brush, shape)
-        1 -> Modifier.background(Color(0x22FFFFFF), shape).border(2.dp, brush, shape)
+        1 -> Modifier.background(Pal.Glass, shape).border(2.dp, brush, shape)
         2 -> Modifier.shadow(14.dp, shape, ambientColor = Pal.Accent, spotColor = Pal.Accent).background(brush, shape)
         3 -> Modifier.background(Pal.Accent, shape)
         else -> Modifier.border(2.dp, Pal.Accent, shape)
@@ -878,8 +897,8 @@ fun PillButton(icon: ImageVector, label: String?, active: Boolean = false, onCli
     Row(
         Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
-            .background(if (active) Pal.Accent.copy(alpha = 0.2f) else Color(0x1AFFFFFF))
-            .border(1.dp, if (active) Pal.Accent.copy(alpha = 0.6f) else Color(0x22FFFFFF), shape)
+            .background(if (active) Pal.Accent.copy(alpha = 0.2f) else Pal.Glass)
+            .border(1.dp, if (active) Pal.Accent.copy(alpha = 0.6f) else Pal.Border, shape)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { cb() })
             }
@@ -925,7 +944,7 @@ fun SeekBar(
         val p = value.coerceIn(0f, 1f)
         val px = w * p
         val dim = Color(0x33FFFFFF)
-        val grad = Brush.horizontalGradient(listOf(Pal.Accent, Pal.Accent2), startX = 0f, endX = max(px, 1f))
+        val grad = Brush.horizontalGradient(Pal.Grad, startX = 0f, endX = max(px, 1f))
         when (MusicUi.seek) {
             0 -> {
                 val th = 6.dp.toPx()
@@ -1102,35 +1121,47 @@ fun NowPlaying(vm: PlayerViewModel, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(14.dp))
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                CtrlButton(Icons.Rounded.Shuffle, { vm.toggleShuffle() }, size = 48.dp, active = vm.shuffle, tint = Pal.Muted)
-                CtrlButton(Icons.Rounded.SkipPrevious, { vm.prev() }, size = 58.dp)
-                PlayButton(vm.isPlaying, 78.dp) {
-                    haptic.tap()
-                    vm.toggle()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Slot {
+                    if (Controls.on(Controls.mc, MC.SHUFFLE))
+                        CtrlButton(Icons.Rounded.Shuffle, { vm.toggleShuffle() }, size = 48.dp, active = vm.shuffle, tint = Pal.Muted)
                 }
-                CtrlButton(Icons.Rounded.SkipNext, { vm.next() }, size = 58.dp)
-                CtrlButton(
-                    if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    { vm.cycleRepeat() }, size = 48.dp,
-                    active = vm.repeatMode != Player.REPEAT_MODE_OFF, tint = Pal.Muted
-                )
+                Slot {
+                    if (Controls.on(Controls.mc, MC.PREV)) CtrlButton(Icons.Rounded.SkipPrevious, { vm.prev() }, size = 58.dp)
+                }
+                Slot {
+                    PlayButton(vm.isPlaying, 78.dp) {
+                        haptic.tap()
+                        vm.toggle()
+                    }
+                }
+                Slot {
+                    if (Controls.on(Controls.mc, MC.NEXT)) CtrlButton(Icons.Rounded.SkipNext, { vm.next() }, size = 58.dp)
+                }
+                Slot {
+                    if (Controls.on(Controls.mc, MC.REPEAT))
+                        CtrlButton(
+                            if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            { vm.cycleRepeat() }, size = 48.dp,
+                            active = vm.repeatMode != Player.REPEAT_MODE_OFF, tint = Pal.Muted
+                        )
+                }
             }
             Spacer(Modifier.height(22.dp))
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                Box {
+                if (Controls.on(Controls.mc, MC.SPEED)) Box {
                     PillButton(Icons.Rounded.Speed, vm.speed.toString().removeSuffix(".0") + "x", vm.speed != 1f) { speedMenu = true }
                     DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
                         listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
                             DropdownMenuItem(
                                 text = { Text(s.toString().removeSuffix(".0") + "x") },
-                                onClick = { vm.changePlaybackSpeed(s); speedMenu = false }
+                                onClick = { vm.changeSpeed(s); speedMenu = false }
                             )
                         }
                     }
                 }
-                Box {
+                if (Controls.on(Controls.mc, MC.SLEEP)) Box {
                     PillButton(Icons.Rounded.Timer, sleepLabel, vm.sleepActive) { sleepMenu = true }
                     DropdownMenu(expanded = sleepMenu, onDismissRequest = { sleepMenu = false }) {
                         DropdownMenuItem(
@@ -1145,10 +1176,12 @@ fun NowPlaying(vm: PlayerViewModel, onClose: () -> Unit) {
                         }
                     }
                 }
-                PillButton(Icons.Rounded.QueueMusic, null) { showQueue = true }
-                val fav = t != null && vm.isFavorite(t.id)
-                PillButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, fav) {
-                    t?.let { vm.toggleFavorite(it.id) }
+                if (Controls.on(Controls.mc, MC.QUEUE)) PillButton(Icons.Rounded.QueueMusic, null) { showQueue = true }
+                if (Controls.on(Controls.mc, MC.FAV)) {
+                    val fav = t != null && vm.isFavorite(t.id)
+                    PillButton(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, fav) {
+                        t?.let { vm.toggleFavorite(it.id) }
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -1192,7 +1225,13 @@ fun QueuePanel(vm: PlayerViewModel, onClose: () -> Unit) {
                         Text(tr.title, color = if (active) Pal.Accent else Pal.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(tr.artist, color = Pal.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    IconButton(onClick = { vm.removeFromQueue(idx) }) {
+                    IconButton(onClick = { vm.moveQueueItem(idx, idx - 1) }, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, null, tint = Pal.Muted)
+                    }
+                    IconButton(onClick = { vm.moveQueueItem(idx, idx + 1) }, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Pal.Muted)
+                    }
+                    IconButton(onClick = { vm.removeFromQueue(idx) }, modifier = Modifier.size(38.dp)) {
                         Icon(Icons.Rounded.Close, null, tint = Pal.Muted)
                     }
                 }
@@ -1215,4 +1254,10 @@ fun shareMedia(ctx: Context, uri: Uri, mime: String) {
     } catch (e: Exception) {
         Toasts.show("Couldn't share this file", true)
     }
+}
+
+
+@Composable
+fun RowScope.Slot(content: @Composable () -> Unit) {
+    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { content() }
 }

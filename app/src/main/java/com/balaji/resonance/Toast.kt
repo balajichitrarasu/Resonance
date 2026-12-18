@@ -69,7 +69,7 @@ fun ToastHost() {
         ) {
             val shape = RoundedCornerShape(50)
             Row(
-                Modifier.clip(shape).background(Color(0xD0151926)).border(1.dp, Color(0x33FFFFFF), shape)
+                Modifier.clip(shape).background(Color(0xD0151926)).border(1.dp, Pal.Border, shape)
                     .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

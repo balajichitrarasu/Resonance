@@ -1,13 +1,18 @@
-# Resonance — offline Android music player
+# Resonance 4.0 — Offline Music & Video Player
 
-Kotlin + Jetpack Compose + Media3 (ExoPlayer). No internet permission at all.
+An Android music and video player built with Kotlin, Jetpack Compose, Media3/ExoPlayer and NextLib FFmpeg decoders.
 
-## Build the APK (easiest: GitHub Actions)
-1. Create a new GitHub repo, push this whole folder to `main`.
-2. Open the repo -> Actions -> "Build APK" -> wait ~4 min.
-3. Download artifact `Resonance-apk` -> unzip -> install `app-debug.apk` on your phone
-   (allow "install unknown apps" once).
+## Build APK
+1. Push the project to the main branch.
+2. Open GitHub Actions.
+3. Select Build APK.
+4. Download the Resonance-apk artifact.
+5. Extract and install app-debug.apk.
 
-## Or build locally
-Open the folder in Android Studio (Koala+), let Gradle sync, press Run. Or: `gradle assembleDebug`
-(Gradle 8.9, JDK 17, Android SDK 34).
+## Build configuration
+- Java 17
+- Gradle 8.9
+- Android Gradle Plugin 8.7.3
+- Minimum Android: 7.0 (API 24)
+- Version: 4.0
+

@@ -13,8 +13,11 @@ object Pal {
     var Surface2 by mutableStateOf(Color(0xFF1A1F2C))
     var Accent by mutableStateOf(Color(0xFF6EE7F9))
     var Accent2 by mutableStateOf(Color(0xFFA78BFA))
-    val Text = Color(0xFFEAEFF7)
-    val Muted = Color(0xFF8A94A8)
+    var Text by mutableStateOf(Color(0xFFEAEFF7))
+    var Muted by mutableStateOf(Color(0xFF8A94A8))
+    var Border by mutableStateOf(Color(0x22FFFFFF))
+    var Glass by mutableStateOf(Color(0x1AFFFFFF))
+    var Grad by mutableStateOf(listOf(Color(0xFF6EE7F9), Color(0xFFA78BFA)))
 }
 
 data class AccentPreset(val name: String, val a: Color, val b: Color)
@@ -37,6 +40,7 @@ fun applyAccent(i: Int) {
     val p = AccentPresets[i.coerceIn(0, AccentPresets.lastIndex)]
     Pal.Accent = p.a
     Pal.Accent2 = p.b
+    Pal.Grad = listOf(p.a, p.b)
 }
 
 // ------------------------------------------------------------------ audio
@@ -251,4 +255,98 @@ object MusicUi {
         play = Store.mpPlay; ctrl = Store.mpCtrl; seek = Store.mpSeek
         art = Store.mpArt; bg = Store.mpBg; tech = Store.mpTech
     }
+}
+
+
+// ------------------------------------------------------------------ Royal themes (central theme config)
+data class RoyalTheme(
+    val id: Int, val name: String, val tagline: String,
+    val bg: Color, val s1: Color, val s2: Color,
+    val accent: Color, val accent2: Color, val grad: List<Color>,
+    val text: Color, val muted: Color, val border: Color, val glass: Color
+)
+
+val RoyalThemes = listOf(
+    RoyalTheme(
+        0, "Royal Gold", "Black, charcoal and metallic gold",
+        Color(0xFF060504), Color(0xFF14110C), Color(0xFF211B10),
+        Color(0xFFD4AF37), Color(0xFFF3DC8A),
+        listOf(Color(0xFFF6E3A1), Color(0xFFD4AF37), Color(0xFF9A7B1F)),
+        Color(0xFFF7F0DC), Color(0xFFAA9F83), Color(0x66D4AF37), Color(0x14D4AF37)
+    ),
+    RoyalTheme(
+        1, "Emerald Royal", "Deep emerald on black",
+        Color(0xFF040A07), Color(0xFF0B1711), Color(0xFF12261B),
+        Color(0xFF2FD98B), Color(0xFF0E9F6E),
+        listOf(Color(0xFF7CF2B8), Color(0xFF2FD98B), Color(0xFF0E7C54)),
+        Color(0xFFE8F7EF), Color(0xFF86A596), Color(0x662FD98B), Color(0x142FD98B)
+    ),
+    RoyalTheme(
+        2, "Platinum Chromium", "Graphite with polished silver",
+        Color(0xFF0A0B0D), Color(0xFF15171B), Color(0xFF1F2227),
+        Color(0xFFC9D1DB), Color(0xFF8E9AAB),
+        listOf(Color(0xFFF4F6F8), Color(0xFFB8C2CF), Color(0xFF6F7B8C)),
+        Color(0xFFF2F4F7), Color(0xFF98A1AE), Color(0x66C9D1DB), Color(0x14C9D1DB)
+    )
+)
+
+/** Lets the root fade between the old and new theme instead of snapping. */
+object ThemeSwap {
+    var stamp by mutableIntStateOf(0)
+    var prevBg: Color = Color(0xFF07080C)
+}
+
+private fun markSwap() {
+    ThemeSwap.prevBg = Pal.Bg
+    ThemeSwap.stamp++
+}
+
+fun applyRoyal(i: Int) {
+    val t = RoyalThemes[i.coerceIn(0, RoyalThemes.lastIndex)]
+    markSwap()
+    Pal.Bg = t.bg; Pal.Surface = t.s1; Pal.Surface2 = t.s2
+    Pal.Accent = t.accent; Pal.Accent2 = t.accent2; Pal.Grad = t.grad
+    Pal.Text = t.text; Pal.Muted = t.muted; Pal.Border = t.border; Pal.Glass = t.glass
+}
+
+fun applyBasic(themeIdx: Int, accentIdx: Int) {
+    markSwap()
+    applyTheme(themeIdx)
+    applyAccent(accentIdx)
+    Pal.Text = Color(0xFFEAEFF7); Pal.Muted = Color(0xFF8A94A8)
+    Pal.Border = Color(0x22FFFFFF); Pal.Glass = Color(0x1AFFFFFF)
+}
+
+fun applyStoredTheme() {
+    val r = Store.royalIdx
+    if (r in RoyalThemes.indices) applyRoyal(r) else applyBasic(Store.themeIdx, Store.accentIdx)
+}
+
+// ------------------------------------------------------------------ player control layout
+object VC {
+    const val PREV = 1; const val NEXT = 2; const val REW = 4; const val FWD = 8
+    const val ASPECT = 16; const val SUBS = 32; const val AUDIO = 64; const val LOCK = 128
+    const val ROTATE = 256; const val REPEAT = 512; const val SPEED = 1024
+    const val ALL = 2047
+}
+
+object MC {
+    const val SHUFFLE = 1; const val PREV = 2; const val NEXT = 4; const val REPEAT = 8
+    const val QUEUE = 16; const val FAV = 32; const val SPEED = 64; const val SLEEP = 128
+    const val ALL = 255
+}
+
+object Controls {
+    var vc by mutableIntStateOf(VC.ALL)
+    var mc by mutableIntStateOf(MC.ALL)
+    fun load() { vc = Store.vcBits; mc = Store.mcBits }
+    fun on(bits: Int, flag: Int): Boolean = (bits and flag) != 0
+    fun toggleVc(flag: Int) { vc = vc xor flag; Store.vcBits = vc }
+    fun toggleMc(flag: Int) { mc = mc xor flag; Store.mcBits = mc }
+    fun reset() { vc = VC.ALL; mc = MC.ALL; Store.vcBits = vc; Store.mcBits = mc }
+}
+
+/** Full-screen Now Playing overlay is owned by the root so every screen can open it. */
+object NowUi {
+    var open by mutableStateOf(false)
 }

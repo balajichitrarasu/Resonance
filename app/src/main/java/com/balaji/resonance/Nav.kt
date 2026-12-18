@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.Color
 
-enum class Screen { CHOOSER, AUDIO, VIDEO, SETTINGS, EQ, AUDIO_FOLDERS, VIDEO_FOLDERS, VISUALIZER, VAULT }
+enum class Screen { CHOOSER, AUDIO, VIDEO, SETTINGS, EQ, AUDIO_FOLDERS, VIDEO_FOLDERS, VISUALIZER, VAULT, SEARCH }
 
 object Nav {
     val stack = mutableStateListOf<Screen>()
@@ -34,7 +34,10 @@ fun AppTheme(content: @Composable () -> Unit) {
             secondary = Pal.Accent2,
             background = Pal.Bg, onBackground = Pal.Text,
             surface = Pal.Surface, onSurface = Pal.Text,
-            surfaceVariant = Pal.Surface2, onSurfaceVariant = Pal.Muted
+            surfaceVariant = Pal.Surface2, onSurfaceVariant = Pal.Muted,
+            surfaceContainer = Pal.Surface2, surfaceContainerHigh = Pal.Surface2,
+            surfaceContainerHighest = Pal.Surface2, surfaceContainerLow = Pal.Surface,
+            outline = Pal.Border
         ),
         content = content
     )

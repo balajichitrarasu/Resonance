@@ -57,7 +57,7 @@ fun SplashOverlay(onFinished: () -> Unit) {
                     val eased = 1f - (1f - local) * (1f - local) * (1f - local)
                     val h = size.height * heights[i] * eased
                     drawRoundRect(
-                        brush = Brush.verticalGradient(listOf(Pal.Accent, Pal.Accent2)),
+                        brush = Brush.verticalGradient(Pal.Grad),
                         topLeft = Offset(i * (bw + gap), (size.height - h) / 2f),
                         size = Size(bw, h),
                         cornerRadius = CornerRadius(bw / 2f)
@@ -77,6 +77,11 @@ fun SplashOverlay(onFinished: () -> Unit) {
                     translationY = (1f - a) * 24f
                 }
             )
+            Text(
+                "Your Music. Your Videos. Your Experience.", color = Pal.Muted, fontSize = 12.sp,
+                modifier = Modifier.graphicsLayer { alpha = ((p.value - 0.65f) * 3f).coerceIn(0f, 1f) }
+            )
+            Spacer(Modifier.height(10.dp))
             Text(
                 "Developed by Lawlite \uD83E\uDD0D", color = Pal.Muted, fontSize = 12.sp, letterSpacing = 2.sp,
                 modifier = Modifier.graphicsLayer { alpha = ((p.value - 0.7f) * 3f).coerceIn(0f, 1f) }

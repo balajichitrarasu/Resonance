@@ -30,6 +30,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Forward30
@@ -110,7 +120,7 @@ object VideoQueue {
     var items: List<VideoItem> = emptyList()
 }
 
-private enum class Dlg { NONE, AUDIO, SUBS, SPEED, SUBSIZE, ASPECT, SLEEP, INFO }
+private enum class Dlg { NONE, AUDIO, SUBS, SPEED, SUBSIZE, ASPECT, SLEEP, INFO, SUBSTYLE }
 
 private class TrackOpt(val label: String, val group: Tracks.Group, val index: Int, val selected: Boolean)
 
@@ -127,6 +137,7 @@ class VideoPlayerActivity : ComponentActivity() {
     private var vh by mutableIntStateOf(0)
     private var openedAt = 0L
     private var awaitingFirstFrame = false
+    private var askResume by mutableStateOf<Long?>(null)
 
     private val subPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) addSubtitle(uri)
@@ -136,8 +147,8 @@ class VideoPlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         openedAt = SystemClock.elapsedRealtime()
         Store.init(applicationContext)
-        applyAccent(Store.accentIdx)
-        applyTheme(Store.themeIdx)
+        applyStoredTheme()
+        Controls.load()
         val items = VideoQueue.items
         if (items.isEmpty()) {
             finish()
@@ -150,7 +161,12 @@ class VideoPlayerActivity : ComponentActivity() {
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             window.attributes = lp
         }
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        landscape = Store.videoOrientation != 1
+        requestedOrientation = when (Store.videoOrientation) {
+            1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideBars()
 
@@ -175,6 +191,12 @@ class VideoPlayerActivity : ComponentActivity() {
             .build()
         player.volume = Store.volumeCap
         player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        val tsp = player.trackSelectionParameters.buildUpon()
+        if (Store.prefAudioLang.isNotEmpty()) tsp.setPreferredAudioLanguage(Store.prefAudioLang)
+        if (Store.prefSubLang.isNotEmpty()) tsp.setPreferredTextLanguage(Store.prefSubLang)
+        if (!Store.subsDefault) tsp.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        player.trackSelectionParameters = tsp.build()
+        player.setPlaybackSpeed(Store.defaultSpeed)
         Playback.video = player
 
         player.addListener(object : Player.Listener {
@@ -252,9 +274,18 @@ class VideoPlayerActivity : ComponentActivity() {
                 .build()
         }
         val resume = Store.resume(items[start].id)
-        player.setMediaItems(mediaItems, start - from, if (resume > 3000L) resume else 0L)
+        val hasResume = resume > 3000L
+        val mode = Store.resumeMode   // 0 ask, 1 always resume, 2 start over
+        player.setMediaItems(mediaItems, start - from, if (hasResume && mode == 1) resume else 0L)
         player.prepare()
-        player.playWhenReady = true
+        if (hasResume && mode == 0) {
+            askResume = resume
+            player.playWhenReady = false
+        } else {
+            askResume = null
+            if (hasResume && mode == 2) Store.setResume(items[start].id, 0L)
+            player.playWhenReady = true
+        }
         Store.setVideoPlayed(items[start].id, System.currentTimeMillis())
     }
 
@@ -487,7 +518,8 @@ class VideoPlayerActivity : ComponentActivity() {
         var title by remember { mutableStateOf(player.currentMediaItem?.mediaMetadata?.title?.toString() ?: "") }
         var pos by remember { mutableLongStateOf(player.currentPosition) }
         var dur by remember { mutableLongStateOf(0L) }
-        var speed by remember { mutableFloatStateOf(1f) }
+        var speed by remember { mutableFloatStateOf(Store.defaultSpeed) }
+        var subTick by remember { mutableIntStateOf(0) }
         var subScale by remember { mutableFloatStateOf(1f) }
         var dialog by remember { mutableStateOf(Dlg.NONE) }
         var menu by remember { mutableStateOf(false) }
@@ -595,7 +627,17 @@ class VideoPlayerActivity : ComponentActivity() {
                             2, 4, 5 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                             else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                         }
-                        v.subtitleView?.setFractionalTextSize(0.0533f * subScale)
+                        @Suppress("UNUSED_VARIABLE") val st = subTick
+                        val sizes = floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+                        val cols = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFE066.toInt(), 0xFF6EE7F9.toInt(), 0xFF7CF2B8.toInt(), 0xFFFF8FC8.toInt())
+                        val bgs = intArrayOf(0x00000000, 0x66000000, 0xCC000000.toInt())
+                        v.subtitleView?.setFractionalTextSize(0.0533f * sizes[Store.subSize.coerceIn(0, 4)])
+                        v.subtitleView?.setStyle(
+                            CaptionStyleCompat(
+                                cols[Store.subColor.coerceIn(0, 4)], bgs[Store.subBg.coerceIn(0, 2)], 0,
+                                CaptionStyleCompat.EDGE_TYPE_OUTLINE, 0xFF000000.toInt(), null
+                            )
+                        )
                     }
                 )
             }
@@ -612,11 +654,11 @@ class VideoPlayerActivity : ComponentActivity() {
                                     if (boosting) { boosting = false; player.setPlaybackSpeed(speed); hud = null }
                                 },
                                 onLongPress = {
-                                    if (!locked) { boosting = true; player.setPlaybackSpeed(2f); hud = "⏩ 2x while holding" }
+                                    if (!locked && Store.gestHold) { boosting = true; player.setPlaybackSpeed(2f); hud = "⏩ 2x while holding" }
                                 },
                                 onTap = { controls = !controls },
                                 onDoubleTap = { o ->
-                                    if (!locked) {
+                                    if (!locked && Store.gestDouble) {
                                         val third = size.width / 3f
                                         if (o.x < third) { seekBy(-stepMs); flash = "⏪ ${stepMs / 1000} s" }
                                         else if (o.x > 2f * third) { seekBy(stepMs); flash = "${stepMs / 1000} s ⏩" }
@@ -653,7 +695,12 @@ class VideoPlayerActivity : ComponentActivity() {
                                         accX += d.x
                                         accY += d.y
                                         if (mode == 0 && (abs(accX) > 24f || abs(accY) > 24f)) {
-                                            mode = if (abs(accX) > abs(accY)) 3 else if (leftSide) 1 else 2
+                                            val m = if (abs(accX) > abs(accY)) 3 else if (leftSide) 1 else 2
+                                            mode = when (m) {
+                                                1 -> if (Store.gestBright) 1 else -1
+                                                2 -> if (Store.gestVolume) 2 else -1
+                                                else -> if (Store.gestSeek) 3 else -1
+                                            }
                                         }
                                         when (mode) {
                                             1 -> {
@@ -700,117 +747,157 @@ class VideoPlayerActivity : ComponentActivity() {
                             }
                             Text(title, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f))
-                            IconButton(onClick = { tick += 1; cycleAspect() }) { Icon(Icons.Rounded.AspectRatio, null, tint = Color.White) }
-                            IconButton(onClick = { dialog = Dlg.AUDIO }) { Icon(Icons.Rounded.Audiotrack, null, tint = Color.White) }
-                            IconButton(onClick = { dialog = Dlg.SUBS }) { Icon(Icons.Rounded.Subtitles, null, tint = Color.White) }
+                            if (Controls.on(Controls.vc, VC.AUDIO)) {
+                                IconButton(onClick = { dialog = Dlg.AUDIO }) { Icon(Icons.Rounded.Audiotrack, null, tint = Color.White) }
+                            }
+                            if (Controls.on(Controls.vc, VC.SUBS)) {
+                                IconButton(onClick = { dialog = Dlg.SUBS }) { Icon(Icons.Rounded.Subtitles, null, tint = Color.White) }
+                            }
                             Box {
                                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, null, tint = Color.White) }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                     DropdownMenuItem(
                                         text = { Text("Playback speed (${speed.toString().removeSuffix(".0")}x)") },
+                                        leadingIcon = { Icon(Icons.Rounded.Speed, null) },
                                         onClick = { menu = false; dialog = Dlg.SPEED }
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Aspect ratio: ${aspectNames[aspect]}") },
+                                        leadingIcon = { Icon(Icons.Rounded.AspectRatio, null) },
                                         onClick = { menu = false; dialog = Dlg.ASPECT }
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Repeat: ${listOf("Off", "One", "All")[repeat]}") },
+                                        leadingIcon = { Icon(Icons.Rounded.Repeat, null) },
                                         onClick = { menu = false; repeat = (repeat + 1) % 3; player.repeatMode = repeat }
                                     )
                                     DropdownMenuItem(
                                         text = { Text(if (sleepAt > 0L) "Sleep timer (on)" else "Sleep timer") },
+                                        leadingIcon = { Icon(Icons.Rounded.Timer, null) },
                                         onClick = { menu = false; dialog = Dlg.SLEEP }
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Video info") },
+                                        leadingIcon = { Icon(Icons.Rounded.Info, null) },
                                         onClick = { menu = false; dialog = Dlg.INFO }
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Rotate screen") },
+                                        leadingIcon = { Icon(Icons.Rounded.ScreenRotation, null) },
                                         onClick = { menu = false; toggleOrientation() }
                                     )
                                     if (Build.VERSION.SDK_INT >= 26) {
                                         DropdownMenuItem(
                                             text = { Text("Picture-in-picture") },
+                                            leadingIcon = { Icon(Icons.Rounded.PictureInPictureAlt, null) },
                                             onClick = { menu = false; enterPip() }
                                         )
                                     }
-                                    DropdownMenuItem(
-                                        text = { Text("Subtitle size") },
-                                        onClick = { menu = false; dialog = Dlg.SUBSIZE }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Add subtitle file…") },
-                                        onClick = { menu = false; subPicker.launch(arrayOf("*/*")) }
-                                    )
                                 }
                             }
                         }
 
-                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                             val vd = vdrag
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            SeekBar(
+                                value = vd ?: (if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f),
+                                playing = playing,
+                                onChange = { vdrag = it; tick += 1 },
+                                onDone = {
+                                    vdrag?.let { f -> player.seekTo((f * dur).toLong()); pos = (f * dur).toLong() }
+                                    vdrag = null
+                                }
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(fmtTime(if (vd != null) (vd * dur).toLong() else pos), color = Color.White, fontSize = 12.sp)
-                                Slider(
-                                    value = vd ?: (if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f),
-                                    onValueChange = { vdrag = it; tick += 1 },
-                                    onValueChangeFinished = {
-                                        vdrag?.let { f -> player.seekTo((f * dur).toLong()); pos = (f * dur).toLong() }
-                                        vdrag = null
-                                    },
-                                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = Pal.Accent, activeTrackColor = Pal.Accent,
-                                        inactiveTrackColor = Color(0x55FFFFFF)
-                                    )
-                                )
                                 Text(fmtTime(dur), color = Color.White, fontSize = 12.sp)
                             }
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                IconButton(onClick = { locked = true; controls = false }, modifier = Modifier.size(40.dp)) {
-                                    Icon(Icons.Rounded.Lock, null, tint = Color.White)
+                            Spacer(Modifier.height(6.dp))
+                            // Previous | Rewind | PLAY | Forward | Next: five equal slots keep Play exactly centred
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Slot {
+                                    if (Controls.on(Controls.vc, VC.PREV)) IconButton(onClick = {
+                                        tick += 1
+                                        if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() else player.seekTo(0L)
+                                    }, modifier = Modifier.size(48.dp)) {
+                                        Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                                    }
                                 }
-                                IconButton(onClick = { tick += 1; toggleOrientation() }, modifier = Modifier.size(40.dp)) {
-                                    Icon(Icons.Rounded.ScreenRotation, null, tint = Color.White)
+                                Slot {
+                                    if (Controls.on(Controls.vc, VC.REW)) IconButton(onClick = { tick += 1; seekBy(-stepMs) }, modifier = Modifier.size(48.dp)) {
+                                        Icon(
+                                            when (stepMs) { 5000L -> Icons.Rounded.Replay5; 30000L -> Icons.Rounded.Replay30; else -> Icons.Rounded.Replay10 },
+                                            null, tint = Color.White, modifier = Modifier.size(30.dp)
+                                        )
+                                    }
                                 }
-                                IconButton(onClick = {
-                                    tick += 1
-                                    if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() else player.seekTo(0L)
-                                }, modifier = Modifier.size(40.dp)) {
-                                    Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                                Slot {
+                                    Box(
+                                        Modifier.size(64.dp).clip(CircleShape).background(Brush.linearGradient(Pal.Grad)).pointerInput(Unit) {
+                                            detectTapGestures {
+                                                tick += 1
+                                                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+                                                if (player.isPlaying) player.pause() else player.play()
+                                            }
+                                        },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null,
+                                            tint = Color.Black, modifier = Modifier.size(38.dp))
+                                    }
                                 }
-                                IconButton(onClick = { tick += 1; seekBy(-stepMs) }, modifier = Modifier.size(40.dp)) {
-                                    Icon(
-                                        when (stepMs) { 5000L -> Icons.Rounded.Replay5; 30000L -> Icons.Rounded.Replay30; else -> Icons.Rounded.Replay10 },
-                                        null, tint = Color.White, modifier = Modifier.size(28.dp)
-                                    )
+                                Slot {
+                                    if (Controls.on(Controls.vc, VC.FWD)) IconButton(onClick = { tick += 1; seekBy(stepMs) }, modifier = Modifier.size(48.dp)) {
+                                        Icon(
+                                            when (stepMs) { 5000L -> Icons.Rounded.Forward5; 30000L -> Icons.Rounded.Forward30; else -> Icons.Rounded.Forward10 },
+                                            null, tint = Color.White, modifier = Modifier.size(30.dp)
+                                        )
+                                    }
                                 }
-                                Box(
-                                    Modifier.size(58.dp).clip(CircleShape).background(Pal.Accent).pointerInput(Unit) {
-                                        detectTapGestures {
-                                            tick += 1
-                                            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
-                                            if (player.isPlaying) player.pause() else player.play()
-                                        }
-                                    },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null,
-                                        tint = Color.Black, modifier = Modifier.size(34.dp))
+                                Slot {
+                                    if (Controls.on(Controls.vc, VC.NEXT)) IconButton(onClick = {
+                                        tick += 1
+                                        if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+                                    }, modifier = Modifier.size(48.dp)) {
+                                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                                    }
                                 }
-                                IconButton(onClick = { tick += 1; seekBy(stepMs) }, modifier = Modifier.size(40.dp)) {
-                                    Icon(
-                                        when (stepMs) { 5000L -> Icons.Rounded.Forward5; 30000L -> Icons.Rounded.Forward30; else -> Icons.Rounded.Forward10 },
-                                        null, tint = Color.White, modifier = Modifier.size(28.dp)
-                                    )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Slot {
+                                    if (Controls.on(Controls.vc, VC.LOCK)) IconButton(onClick = { locked = true; controls = false }, modifier = Modifier.size(44.dp)) {
+                                        Icon(Icons.Rounded.Lock, null, tint = Color.White)
+                                    }
                                 }
-                                IconButton(onClick = { tick += 1; if (player.hasNextMediaItem()) player.seekToNextMediaItem() }, modifier = Modifier.size(40.dp)) {
-                                    Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                                Slot {
+                                    if (Controls.on(Controls.vc, VC.ROTATE)) IconButton(onClick = { tick += 1; toggleOrientation() }, modifier = Modifier.size(44.dp)) {
+                                        Icon(Icons.Rounded.ScreenRotation, null, tint = Color.White)
+                                    }
+                                }
+                                Slot {
+                                    if (Controls.on(Controls.vc, VC.ASPECT)) IconButton(onClick = { tick += 1; cycleAspect() }, modifier = Modifier.size(44.dp)) {
+                                        Icon(Icons.Rounded.AspectRatio, null, tint = Color.White)
+                                    }
+                                }
+                                Slot {
+                                    if (Controls.on(Controls.vc, VC.SPEED)) TextButton(onClick = { tick += 1; dialog = Dlg.SPEED }) {
+                                        Text(speed.toString().removeSuffix(".0") + "x", color = Color.White, fontSize = 14.sp)
+                                    }
+                                }
+                                Slot {
+                                    if (Controls.on(Controls.vc, VC.REPEAT)) IconButton(onClick = {
+                                        tick += 1
+                                        repeat = (repeat + 1) % 3
+                                        player.repeatMode = repeat
+                                        hud = "Repeat: ${listOf("Off", "One", "All")[repeat]}"
+                                        hudFrac = null
+                                    }, modifier = Modifier.size(44.dp)) {
+                                        Icon(
+                                            if (repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                            null, tint = if (repeat == Player.REPEAT_MODE_OFF) Color.White else Pal.Accent
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -852,6 +939,27 @@ class VideoPlayerActivity : ComponentActivity() {
             }
         }
 
+        // ---- resume prompt
+        val ar = askResume
+        if (ar != null) {
+            AlertDialog(
+                onDismissRequest = {},
+                containerColor = Pal.Surface2,
+                title = { Text("Resume playback?", color = Pal.Text) },
+                text = { Text("You stopped at ${fmtTime(ar)}.", color = Pal.Muted) },
+                confirmButton = {
+                    TextButton(onClick = { askResume = null; player.seekTo(ar); player.play() }) { Text("Resume", color = Pal.Accent) }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        askResume = null
+                        player.currentMediaItem?.mediaId?.toLongOrNull()?.let { Store.setResume(it, 0L) }
+                        player.play()
+                    }) { Text("Start from beginning", color = Pal.Muted) }
+                }
+            )
+        }
+
         // ---- dialogs
         when (dialog) {
             Dlg.AUDIO -> {
@@ -872,6 +980,9 @@ class VideoPlayerActivity : ComponentActivity() {
                     footer = {
                         TextButton(onClick = { dialog = Dlg.NONE; subPicker.launch(arrayOf("*/*")) }) {
                             Text("Add subtitle file… (SRT, VTT, ASS)", color = Pal.Accent)
+                        }
+                        TextButton(onClick = { dialog = Dlg.SUBSTYLE }) {
+                            Text("Subtitle size & colour…", color = Pal.Accent)
                         }
                     }
                 )
@@ -927,6 +1038,19 @@ class VideoPlayerActivity : ComponentActivity() {
                         ).joinToString(" • ") else "")
                     )
                 ) { dialog = Dlg.NONE }
+            }
+            Dlg.SUBSTYLE -> {
+                AlertDialog(
+                    onDismissRequest = { dialog = Dlg.NONE },
+                    containerColor = Pal.Surface2,
+                    title = { Text("Subtitle style", color = Pal.Text) },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            SubtitleStyleEditor { subTick += 1 }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { dialog = Dlg.NONE }) { Text("Done", color = Pal.Accent) } }
+                )
             }
             Dlg.NONE -> {}
         }
