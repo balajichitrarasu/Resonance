@@ -1,4 +1,5 @@
 package com.balaji.resonance
+import androidx.compose.ui.graphics.drawscope.Stroke
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
